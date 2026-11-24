@@ -177,6 +177,11 @@ export default function GalleryClient({
           .toolbar-row > div:nth-child(3) { flex:1 1 45%; min-width:0 }
           .toolbar-count { margin-left:0 !important; flex-basis:100% }
         }
+        /* HP ≤ 420px (iPhone biasa/SE): dua kolom membuat "Semua Perangkat" terpotong. */
+        @media (max-width:420px) {
+          .toolbar-row > div:nth-child(2),
+          .toolbar-row > div:nth-child(3) { flex-basis:100% }
+        }
 
         /* ── LIGHTBOX ──
            Panel meta 220px di samping gambar tidak muat di layar sempit;

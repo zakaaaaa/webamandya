@@ -189,3 +189,65 @@ img, svg, video, canvas { max-width: 100%; }
   padding: 8px 16px 12px; display: none;
 }
 @media (max-width: 768px) { .table-scroll-hint { display: block; } }
+
+
+/* ════════════════════════════════════════════════════════════
+   DAFTAR HP — pengganti tabel lebar di layar ≤ 768px
+   Transaksi, Voucher, Perangkat, dan Client memakai pola yang sama dengan
+   "Transaksi Terbaru" di Overview: satu kartu per baris data, tanpa geser ke
+   samping. Di layar lebar tabelnya tetap dipakai (.pk-dtabel).
+   ════════════════════════════════════════════════════════════ */
+.pk-mlist { display: none; list-style: none; margin: 0; padding: 0; }
+.pk-mitem {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px; border-bottom: 1px solid rgba(212,43,34,0.06);
+}
+.pk-mitem:last-child { border-bottom: 0; }
+.pk-mbaris { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pk-mkiri { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pk-mkanan { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pk-mjudul { color: #150C09; font-size: 14px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.pk-msub { color: #9E8880; font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
+.pk-mmeta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0;
+  color: #9E8880; font-size: 12px; line-height: 1.35;
+}
+.pk-mmeta svg { flex-shrink: 0; }
+.pk-mkode {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 11px; color: #B5A49D;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%;
+}
+.pk-mangka { color: #150C09; font-size: 14px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pk-mcoret { color: #C0AFA9; font-size: 11px; text-decoration: line-through; white-space: nowrap; }
+.pk-mpil {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  border-radius: 100px; padding: 3px 9px; border: 1px solid transparent;
+  font-size: 11px; font-weight: 700; line-height: 1.2;
+}
+.pk-mpil-garis { color: #7A6259; border-color: rgba(212,43,34,0.16); border-radius: 6px; }
+.pk-maksi { display: flex; flex-wrap: wrap; gap: 8px; }
+.pk-mtombol {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 42px; padding: 0 14px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  font-family: 'Poppins', sans-serif; font-size: 12.5px; font-weight: 600; text-decoration: none;
+  background: rgba(212,43,34,0.05); border: 1px solid rgba(212,43,34,0.14); color: #D42B22;
+}
+.pk-mtombol:disabled { opacity: .55; cursor: default; }
+.pk-mtombol-bahaya { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.18); color: #B82018; }
+.pk-mtombol-aman { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.22); color: #059669; }
+.pk-mtombol-ikon { width: 42px; padding: 0; flex-shrink: 0; }
+.pk-mtombol-kanan { margin-left: auto; }
+/* Sakelar status (Aktif/Nonaktif) di pojok kanan atas kartu. */
+.pk-mtoggle {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 42px; padding: 0 2px;
+  background: none; border: 0; cursor: pointer; font-family: 'Poppins', sans-serif;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.pk-mtoggle:disabled { opacity: .55; cursor: default; }
+.pk-mbatang { height: 4px; border-radius: 2px; background: rgba(212,43,34,0.07); overflow: hidden; }
+.pk-mbatang > span { display: block; height: 100%; border-radius: 2px; transition: width .3s; }
+.pk-mkosong { padding: 44px 20px; text-align: center; }
+@media (max-width: 768px) {
+  .pk-mlist { display: block; }
+  .pk-dtabel { display: none !important; }
+}

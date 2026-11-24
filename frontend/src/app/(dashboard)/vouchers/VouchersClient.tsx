@@ -260,7 +260,65 @@ export default function VouchersClient({ vouchers, totalCount, totalPages, curre
 
         {/* TABLE */}
         <div className="tbl glass-card" style={{overflow:'hidden'}}>
-          <div className="pk-table-wrap">
+          {/* HP: satu kartu per voucher, tanpa geser ke samping */}
+          <ul className="pk-mlist">
+            {vouchers.length===0&&<li className="pk-mkosong" style={{color:'rgba(158,136,128,0.85)',fontSize:14}}>
+              <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10}}><Ticket size={32} color="rgba(212,43,34,.3)"/>Belum ada voucher — buat sekarang!</div>
+            </li>}
+            {vouchers.map(v=>{
+              const dc=discountColor(v); const expired=isExpired(v); const full=isFull(v); const bad=expired||full||!v.is_active
+              const pct=usagePct(v)
+              return (
+                <li key={v.id} className="pk-mitem">
+                  <div className="pk-mbaris">
+                    <div className="pk-mkiri">
+                      <code className="pk-mjudul" style={{fontFamily:'monospace',fontSize:15,letterSpacing:1.5,color:bad?'rgba(122,98,89,0.8)':'#150C09',textDecoration:bad?'line-through':'none'}}>{v.code}</code>
+                      <span className="pk-mmeta">
+                        <span className="pk-mpil" style={v.kind==='cash'
+                          ? {background:'rgba(16,185,129,.12)',color:'#059669',borderColor:'rgba(16,185,129,.25)'}
+                          : {background:'rgba(158,136,128,.12)',color:'rgba(74,46,34,0.8)',borderColor:'rgba(158,136,128,.25)'}}>
+                          {v.kind==='cash'?'💵 CASH':'🧪 TEST'}
+                        </span>
+                        <span className="pk-mpil" style={{background:dc.bg,color:dc.color,borderColor:dc.border}}>{discountLabel(v)}</span>
+                      </span>
+                    </div>
+                    <button className="pk-mtoggle" onClick={()=>handleToggle(v)} disabled={togglingId===v.id} style={{color:v.is_active?'#059669':'rgba(158,136,128,0.95)'}}>
+                      {togglingId===v.id?<div style={{width:14,height:14,border:'2px solid rgba(158,136,128,0.85)',borderTopColor:'#150C09',borderRadius:'50%',animation:'spin .8s linear infinite'}}/>
+                        :v.is_active?<ToggleRight size={22} color="#059669"/>:<ToggleLeft size={22} color="rgba(158,136,128,0.85)"/>}
+                      {v.is_active?'Aktif':'Nonaktif'}
+                    </button>
+                  </div>
+                  <div style={{display:'flex',flexDirection:'column',gap:6}}>
+                    <div className="pk-mmeta" style={{justifyContent:'space-between'}}>
+                      <span>Dipakai <b style={{color:'#4A2E22',fontWeight:700}}>{v.used_count} / {v.max_uses??'∞'}</b></span>
+                      {full&&<span style={{color:'#B82018',fontSize:10,fontWeight:700}}>HABIS</span>}
+                    </div>
+                    {v.max_uses&&<div className="pk-mbatang"><span style={{width:`${pct}%`,background:pct>=100?'#B82018':pct>=70?'#D97706':'#D42B22'}}/></div>}
+                  </div>
+                  <div className="pk-mmeta">
+                    <span style={{display:'inline-flex',alignItems:'center',gap:5,color:expired?'#B82018':undefined}}>
+                      <Clock size={12}/>{v.valid_until?`Berlaku s/d ${formatDate(v.valid_until)}`:'Berlaku selamanya'}
+                      {expired&&<b style={{fontSize:9,fontWeight:700}}>EXPIRED</b>}
+                    </span>
+                    <span>Dibuat {new Date(v.created_at).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</span>
+                  </div>
+                  <div className="pk-maksi">
+                    <button className="pk-mtombol" onClick={()=>copyCode(v.code,v.id+'_m')}>
+                      {copiedId===v.id+'_m'?<><Check size={13} color="#059669"/>Tersalin</>:<><Copy size={13}/>Salin</>}
+                    </button>
+                    <button className="pk-mtombol" onClick={()=>handleKind(v)} disabled={kindId===v.id} title={v.kind==='cash'?'Jadikan voucher TEST':'Jadikan voucher CASH'}>
+                      <RefreshCw size={13}/>Ganti jenis
+                    </button>
+                    <button className="pk-mtombol pk-mtombol-bahaya pk-mtombol-ikon pk-mtombol-kanan" onClick={()=>handleDelete(v.id)} disabled={deletingId===v.id} aria-label="Hapus voucher" title="Hapus">
+                      {deletingId===v.id?<div style={{width:12,height:12,border:'2px solid rgba(239,68,68,.3)',borderTopColor:'#B82018',borderRadius:'50%',animation:'spin .8s linear infinite'}}/>:<Trash2 size={14}/>}
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          <div className="pk-table-wrap pk-dtabel">
             <table style={{width:'100%',borderCollapse:'collapse',minWidth:860}}>
               <thead>
                 <tr style={{borderBottom:'1px solid rgba(212,43,34,0.05)'}}>
@@ -295,7 +353,7 @@ export default function VouchersClient({ vouchers, totalCount, totalPages, curre
                         </button>
                       </td>
                       <td style={{padding:'14px 18px'}}>
-                        <span style={{background:dc.bg,color:dc.color,border:`1px solid ${dc.border}`,borderRadius:7,padding:'3px 10px',fontSize:11,fontWeight:700}}>{discountLabel(v)}</span>
+                        <span style={{background:dc.bg,color:dc.color,border:`1px solid ${dc.border}`,borderRadius:7,padding:'3px 10px',fontSize:11,fontWeight:700,whiteSpace:'nowrap'}}>{discountLabel(v)}</span>
                       </td>
                       <td style={{padding:'14px 18px'}}>
                         <div style={{minWidth:100}}>
@@ -340,7 +398,7 @@ export default function VouchersClient({ vouchers, totalCount, totalPages, curre
               </tbody>
             </table>
           </div>
-          <p className="table-scroll-hint">← geser untuk melihat kolom lainnya</p>
+          <p className="table-scroll-hint pk-dtabel">← geser untuk melihat kolom lainnya</p>
           {totalPages>1&&<div style={{padding:'16px 18px',borderTop:'1px solid rgba(212,43,34,0.05)',display:'flex',alignItems:'center',justifyContent:'center',gap:6,flexWrap:'wrap'}}>
             <button className="page-btn" disabled={currentPage<=1} onClick={()=>goPage(currentPage-1)}><ChevronLeft size={13}/></button>
             {Array.from({length:totalPages},(_,i)=>i+1).filter(p=>p===1||p===totalPages||Math.abs(p-currentPage)<=2)

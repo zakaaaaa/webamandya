@@ -119,6 +119,25 @@ export default function TransactionsClient({
   const fmt = (d: string | null) =>
     d ? formatWaktu(d) : '—'
 
+  // Isi keadaan kosong, dipakai tabel (layar lebar) dan daftar HP.
+  const kosong = (
+    <>
+      <div style={{
+        width: 52, height: 52, borderRadius: 15, margin: '0 auto 14px',
+        background: 'rgba(212,43,34,0.07)', border: '1px solid rgba(212,43,34,0.12)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#D42B22',
+      }}>
+        <Receipt size={22} />
+      </div>
+      <p style={{ color: '#4A2E22', fontSize: 14, fontWeight: 700, marginBottom: 4 }}>
+        {activeFilterCount > 0 ? 'Tidak ada transaksi yang cocok' : 'Belum ada transaksi'}
+      </p>
+      <p style={{ color: '#9E8880', fontSize: 13 }}>
+        {activeFilterCount > 0 ? 'Coba longgarkan filter atau perluas periodenya.' : 'Transaksi akan muncul di sini setelah sesi pertama berjalan.'}
+      </p>
+    </>
+  )
+
   // ── Tanya ulang status ke DOKU lewat backend ──
   // Backend membaca order.status, bukan hanya transaction.status, sehingga sesi
   // yang sudah kedaluwarsa di DOKU ikut tertutup di sini.
@@ -386,7 +405,54 @@ export default function TransactionsClient({
 
         {/* TABEL */}
         <div className="table-section glass-card" style={{ overflow: 'hidden', opacity: isPending ? 0.6 : 1, transition: 'opacity .18s' }}>
-          <div className="pk-table-wrap">
+          {/* HP: daftar dua baris, tanpa geser ke samping */}
+          <ul className="pk-mlist">
+            {sessions.map(s => {
+              const cfg = STATUS_STYLE[s.payment_status] ?? STATUS_STYLE.failed
+              const diskon = s.original_amount != null && Number(s.original_amount) > Number(s.amount)
+              const adaAksi = s.payment_status === 'pending' || !!s.result_url
+              return (
+                <li key={s.id} className="pk-mitem">
+                  <div className="pk-mbaris">
+                    <div className="pk-mkiri">
+                      <span className="pk-mjudul">{s.devices?.device_name ?? '—'}</span>
+                      {isSuperAdmin && s.clients?.name && <span className="pk-msub">{s.clients.name}</span>}
+                      <span className="pk-mmeta">
+                        <span className="pk-mpil pk-mpil-garis">{labelMetode(s.payment_method)}</span>
+                        <span>{fmt(s.created_at)}</span>
+                      </span>
+                      <span className="pk-mkode" title={s.transaction_code}>{s.transaction_code}</span>
+                    </div>
+                    <div className="pk-mkanan">
+                      <span className="pk-mangka">{rupiah(s.amount)}</span>
+                      {diskon && <span className="pk-mcoret">{rupiah(Number(s.original_amount))}</span>}
+                      <span className="pk-mpil" style={{ background: cfg.bg, color: cfg.color, borderColor: cfg.border, textTransform: 'capitalize' }}>
+                        {s.payment_status}
+                      </span>
+                    </div>
+                  </div>
+                  {adaAksi && (
+                    <div className="pk-maksi">
+                      {s.payment_status === 'pending' && (
+                        <button className="pk-mtombol" disabled={rechecking === s.id} onClick={() => recheck(s)} title="Tanyakan ulang status ke DOKU">
+                          <RefreshCw size={13} className={rechecking === s.id ? 'spin' : ''} />
+                          {rechecking === s.id ? 'Cek…' : 'Cek DOKU'}
+                        </button>
+                      )}
+                      {s.result_url && (
+                        <a className="pk-mtombol" href={`/download/${s.transaction_code}`} target="_blank" rel="noopener noreferrer" title="Buka halaman hasil">
+                          <ExternalLink size={13} />Lihat hasil
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+            {!sessions.length && <li className="pk-mkosong">{kosong}</li>}
+          </ul>
+
+          <div className="pk-table-wrap pk-dtabel">
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: isSuperAdmin ? 980 : 880 }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid rgba(212,43,34,0.07)' }}>
@@ -466,26 +532,14 @@ export default function TransactionsClient({
                 {!sessions.length && (
                   <tr>
                     <td colSpan={isSuperAdmin ? 9 : 8} style={{ padding: '56px 20px', textAlign: 'center' }}>
-                      <div style={{
-                        width: 52, height: 52, borderRadius: 15, margin: '0 auto 14px',
-                        background: 'rgba(212,43,34,0.07)', border: '1px solid rgba(212,43,34,0.12)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#D42B22',
-                      }}>
-                        <Receipt size={22} />
-                      </div>
-                      <p style={{ color: '#4A2E22', fontSize: 14, fontWeight: 700, marginBottom: 4 }}>
-                        {activeFilterCount > 0 ? 'Tidak ada transaksi yang cocok' : 'Belum ada transaksi'}
-                      </p>
-                      <p style={{ color: '#9E8880', fontSize: 13 }}>
-                        {activeFilterCount > 0 ? 'Coba longgarkan filter atau perluas periodenya.' : 'Transaksi akan muncul di sini setelah sesi pertama berjalan.'}
-                      </p>
+                      {kosong}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
-          <p className="table-scroll-hint">← geser untuk melihat kolom lainnya</p>
+          <p className="table-scroll-hint pk-dtabel">← geser untuk melihat kolom lainnya</p>
         </div>
 
         {/* PAGINATION */}

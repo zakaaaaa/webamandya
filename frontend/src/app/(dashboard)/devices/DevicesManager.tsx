@@ -143,7 +143,61 @@ export default function DevicesManager({
             <h2 style={{ color:'#150C09', fontSize:'15px', fontWeight:600, fontFamily:'Poppins,sans-serif' }}>Daftar Perangkat</h2>
           </div>
 
-          <div className="pk-table-wrap">
+          {/* HP: satu kartu per perangkat, tanpa geser ke samping */}
+          <ul className="pk-mlist">
+            {devices.map((device) => {
+              const expired = isExpired(device.license_end)
+              const statusLabel = !device.is_active ? 'Nonaktif' : expired ? 'Expired' : 'Aktif'
+              const statusStyle = !device.is_active
+                ? { bg:'rgba(239,68,68,0.1)', color:'#B82018', border:'rgba(239,68,68,0.2)' }
+                : expired
+                  ? { bg:'rgba(245,158,11,0.1)', color:'#D97706', border:'rgba(245,158,11,0.2)' }
+                  : { bg:'rgba(16,185,129,0.1)', color:'#059669', border:'rgba(16,185,129,0.2)' }
+              return (
+                <li key={device.id} className="pk-mitem">
+                  <div className="pk-mbaris">
+                    <div className="pk-mkiri" style={{ flexDirection:'row', alignItems:'center', gap:'10px' }}>
+                      <div style={{ width:'34px', height:'34px', borderRadius:'10px', background:'rgba(232,53,48,0.15)', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                        <Monitor size={15} color="#E83530" />
+                      </div>
+                      <div style={{ minWidth:0, display:'flex', flexDirection:'column', gap:'2px' }}>
+                        <span className="pk-mjudul">{device.device_name || 'Unnamed Device'}</span>
+                        <span className="pk-msub">{isSuperAdmin ? (device.clients?.name ?? '—') : `${device.id.slice(0,8)}...`}</span>
+                      </div>
+                    </div>
+                    <span className="pk-mpil" style={{ background:statusStyle.bg, color:statusStyle.color, borderColor:statusStyle.border, borderRadius:'6px' }}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div className="pk-mmeta" style={{ flexWrap:'nowrap' }}>
+                    <Cpu size={12} />
+                    <code className="pk-mkode" style={{ color:'#E83530', fontSize:'12px' }} title={device.hwid}>{device.hwid}</code>
+                  </div>
+                  <div className="pk-mmeta" style={{ color: expired ? '#B82018' : undefined }}>
+                    <Calendar size={12} />
+                    {device.license_end
+                      ? `Lisensi s/d ${new Date(device.license_end).toLocaleDateString('id-ID', { dateStyle:'medium' })}`
+                      : 'Lisensi selamanya'}
+                  </div>
+                  <div className="pk-maksi">
+                    <button
+                      className={`pk-mtombol ${device.is_active ? 'pk-mtombol-bahaya' : 'pk-mtombol-aman'}`}
+                      onClick={() => handleToggle(device.id, device.is_active)}
+                      disabled={toggleLoading === device.id}
+                    >
+                      {toggleLoading === device.id ? <Loader2 size={13} style={{ animation:'spin 1s linear infinite' }} /> : <Power size={13} />}
+                      {device.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+            {!devices.length && (
+              <li className="pk-mkosong" style={{ color:'rgba(158,136,128,0.85)', fontSize:'14px' }}>Belum ada perangkat terdaftar</li>
+            )}
+          </ul>
+
+          <div className="pk-table-wrap pk-dtabel">
             <table style={{ width:'100%', borderCollapse:'collapse', minWidth:820 }}>
               <thead>
                 <tr style={{ borderBottom:'1px solid rgba(212,43,34,0.04)' }}>
@@ -221,7 +275,7 @@ export default function DevicesManager({
               </tbody>
             </table>
           </div>
-          <p className="table-scroll-hint">← geser untuk melihat kolom lainnya</p>
+          <p className="table-scroll-hint pk-dtabel">← geser untuk melihat kolom lainnya</p>
         </div>
       </div>
 

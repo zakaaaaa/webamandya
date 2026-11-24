@@ -128,7 +128,65 @@ export default function ClientsManager({ initialClients }: { initialClients: Cli
             <h2 style={{ color:'#150C09', fontSize:'15px', fontWeight:600, fontFamily:'Poppins,sans-serif' }}>Daftar Client</h2>
           </div>
 
-          <div className="pk-table-wrap">
+          {/* HP: satu kartu per client, tanpa geser ke samping */}
+          <ul className="pk-mlist">
+            {clients.map((client) => (
+              <li key={client.id} className="pk-mitem">
+                <div className="pk-mbaris">
+                  <div className="pk-mkiri" style={{ flexDirection:'row', alignItems:'center', gap:'10px' }}>
+                    <div style={{ width:'36px', height:'36px', borderRadius:'10px', background:'linear-gradient(135deg,rgba(212,43,34,0.3),rgba(212,43,34,0.2))', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                      <Building2 size={16} color="#E83530" />
+                    </div>
+                    <div style={{ minWidth:0, display:'flex', flexDirection:'column', gap:'2px' }}>
+                      <span className="pk-mjudul">{client.name}</span>
+                      <span className="pk-msub">
+                        Bergabung {new Date(client.created_at).toLocaleDateString('id-ID', { dateStyle:'medium' })}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="pk-mpil" style={{
+                    borderRadius:'6px',
+                    background: client.is_active ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
+                    color: client.is_active ? '#059669' : '#B82018',
+                    borderColor: client.is_active ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
+                  }}>
+                    {client.is_active ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </div>
+                {(client.email || client.phone) && (
+                  <div className="pk-mmeta">
+                    {client.email && <span style={{ display:'inline-flex', alignItems:'center', gap:'5px', minWidth:0, overflowWrap:'anywhere' }}><Mail size={12} />{client.email}</span>}
+                    {client.phone && <span style={{ display:'inline-flex', alignItems:'center', gap:'5px' }}><Phone size={12} />{client.phone}</span>}
+                  </div>
+                )}
+                <div className="pk-mmeta">
+                  <span className="pk-mpil" style={{ background:'rgba(232,53,48,0.1)', color:'#E83530', borderColor:'rgba(232,53,48,0.2)', borderRadius:'6px' }}>
+                    {client.devices?.[0]?.count ?? 0} unit
+                  </span>
+                  <span className="pk-mpil" style={{ background:'rgba(212,43,34,0.1)', color:'#B4534B', borderColor:'rgba(212,43,34,0.2)', borderRadius:'6px' }}>
+                    {client.admin_users?.[0]?.count ?? 0} akun
+                  </span>
+                </div>
+                <div className="pk-maksi">
+                  <button
+                    className={`pk-mtombol ${client.is_active ? 'pk-mtombol-bahaya' : 'pk-mtombol-aman'}`}
+                    onClick={() => handleToggle(client.id, client.is_active)}
+                    disabled={toggleLoading === client.id}
+                  >
+                    {toggleLoading === client.id
+                      ? <Loader2 size={13} style={{ animation:'spin 1s linear infinite' }} />
+                      : <Power size={13} />}
+                    {client.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                  </button>
+                </div>
+              </li>
+            ))}
+            {!clients.length && (
+              <li className="pk-mkosong" style={{ color:'rgba(158,136,128,0.85)', fontSize:'14px' }}>Belum ada client</li>
+            )}
+          </ul>
+
+          <div className="pk-table-wrap pk-dtabel">
             <table style={{ width:'100%', borderCollapse:'collapse', minWidth:900 }}>
               <thead>
                 <tr style={{ borderBottom:'1px solid rgba(212,43,34,0.04)' }}>
@@ -206,7 +264,7 @@ export default function ClientsManager({ initialClients }: { initialClients: Cli
               </tbody>
             </table>
           </div>
-          <p className="table-scroll-hint">← geser untuk melihat kolom lainnya</p>
+          <p className="table-scroll-hint pk-dtabel">← geser untuk melihat kolom lainnya</p>
         </div>
       </div>
 
