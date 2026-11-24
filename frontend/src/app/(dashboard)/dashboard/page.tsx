@@ -11,14 +11,6 @@ const superAdminNav = [
 ]
 
 // ── Gradient solid per stat (pabrikenangan palette) ──
-const statColors = [
-  { bg: 'linear-gradient(160deg,#E83530 0%,#D42B22 55%,#C02018 100%)', glow: 'rgba(180,30,20,0.28)' },
-  { bg: 'linear-gradient(160deg,#1050A0 0%,#1D6FB5 55%,#1558A0 100%)', glow: 'rgba(20,80,165,0.25)' },
-  { bg: 'linear-gradient(160deg,#0A7A5A 0%,#059669 55%,#047857 100%)', glow: 'rgba(5,120,85,0.25)'  },
-  { bg: 'linear-gradient(160deg,#1050A0 0%,#1D6FB5 55%,#1558A0 100%)', glow: 'rgba(20,80,165,0.25)' },
-  { bg: 'linear-gradient(160deg,#B45309 0%,#D97706 55%,#B45309 100%)', glow: 'rgba(180,85,0,0.25)'  },
-  { bg: 'linear-gradient(160deg,#5B21B6 0%,#7C3AED 55%,#6D28D9 100%)', glow: 'rgba(100,40,210,0.25)'},
-]
 
 export default async function DashboardPage() {
   const { supabase, adminUser } = await ambilSesiAdmin()
@@ -167,39 +159,87 @@ export default async function DashboardPage() {
     <>
       <style>{`
         @keyframes fade-up { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
-        .stat-card { animation: fade-up 0.5s ease both; transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1); }
-        .stat-card:hover { transform: translateY(-5px); }
-        .stat-card:nth-child(1){animation-delay:0.05s}
-        .stat-card:nth-child(2){animation-delay:0.10s}
-        .stat-card:nth-child(3){animation-delay:0.15s}
-        .stat-card:nth-child(4){animation-delay:0.20s}
-        .stat-card:nth-child(5){animation-delay:0.25s}
-        .stat-card:nth-child(6){animation-delay:0.30s}
-        .table-section { animation: fade-up 0.5s ease 0.35s both; }
-        .page-header   { animation: fade-up 0.5s ease 0.0s  both; }
+        .stat-card { animation: fade-up 0.4s ease both; }
+        .table-section { animation: fade-up 0.4s ease 0.1s both; }
+        .page-header   { animation: fade-up 0.4s ease 0.0s both; }
 
         /* minmax(0,1fr) — bukan 1fr — supaya angka panjang seperti
            "Rp 1.250.000" tidak melebarkan kolom dan merusak grid. */
-        .stats-grid { display: grid; gap: 16px; margin-bottom: 28px; }
+        .stats-grid { display: grid; gap: 14px; margin-bottom: 28px; }
         .stats-grid.super { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .stats-grid.admin { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+        /* Satu kartu saja yang berwarna (pendapatan); sisanya netral, supaya
+           angka yang paling sering dicari langsung terbaca. */
+        .stat-card {
+          padding: 18px 20px; border-radius: 16px; min-width: 0;
+          background: #fff; border: 1px solid rgba(212,43,34,0.12);
+        }
+        .stat-card.utama { background: #D42B22; border-color: #D42B22; }
+        .stat-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+        .stat-label {
+          color: #9E8880; font-size: 11px; font-weight: 700; letter-spacing: 0.8px;
+          text-transform: uppercase; line-height: 1.35;
+        }
+        .stat-card.utama .stat-label { color: rgba(255,255,255,0.78); }
+        .stat-icon { color: #C0AFA9; flex-shrink: 0; }
+        .stat-card.utama .stat-icon { color: rgba(255,255,255,0.7); }
+        .stat-value {
+          color: #150C09; font-weight: 800; line-height: 1; letter-spacing: -0.02em;
+          font-size: clamp(21px, 2.1vw + 8px, 28px); font-variant-numeric: tabular-nums;
+          overflow-wrap: anywhere;
+        }
+        .stat-card.utama .stat-value { color: #fff; }
 
         @media (max-width: 1100px) {
           .stats-grid.super,
           .stats-grid.admin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (max-width: 768px) {
-          .stats-grid { gap: 12px; }
+          .page-header { margin-bottom: 20px !important; }
           .page-header h1 { font-size: 22px !important; }
         }
+        /* HP: pendapatan selebar layar di atas, angka lain berjajar tiga. */
         @media (max-width: 520px) {
+          .stats-grid { gap: 10px; margin-bottom: 20px; }
           .stats-grid.super,
-          .stats-grid.admin { grid-template-columns: minmax(0, 1fr); }
+          .stats-grid.admin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+          .stat-card { padding: 12px 12px 14px; border-radius: 14px; }
+          .stat-card.utama { grid-column: 1 / -1; order: -1; padding: 18px; }
+          /* Super admin punya 5 angka pendamping: baris 3 + baris 2 (grid 6 kolom)
+             supaya tidak ada kotak kosong. Kartu ke-4 dan ke-6 = baris kedua. */
+          .stats-grid.super { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+          .stats-grid.super .stat-card { grid-column: span 2; }
+          .stats-grid.super .stat-card:nth-child(4),
+          .stats-grid.super .stat-card:nth-child(6) { grid-column: span 3; }
+          .stats-grid.super .stat-card.utama { grid-column: 1 / -1; }
+          .stat-card:not(.utama) .stat-icon { display: none; }
+          .stat-card:not(.utama) .stat-top { margin-bottom: 10px; min-height: 27px; }
+          .stat-card:not(.utama) .stat-label { font-size: 10px; letter-spacing: 0.5px; }
+          .stat-card:not(.utama) .stat-value { font-size: 22px; }
+          .stat-card.utama .stat-value { font-size: 30px; }
         }
-        /* Nilai statistik menyusut mengikuti lebar kartu, tidak terpotong. */
-        .stat-value {
-          font-size: clamp(21px, 2.1vw + 8px, 28px) !important;
-          overflow-wrap: anywhere;
+
+        /* Transaksi terbaru: tabel di layar lebar, daftar dua baris di HP —
+           tanpa geser ke samping, semua kolom penting langsung terlihat. */
+        .trx-head { padding: 18px 24px; border-bottom: 1px solid rgba(212,43,34,0.08); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .trx-link { color: #D42B22; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+        .trx-link:hover { text-decoration: underline; }
+        .trx-list { display: none; list-style: none; margin: 0; padding: 0; }
+        .trx-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: 1px solid rgba(212,43,34,0.06); }
+        .trx-item:last-child { border-bottom: 0; }
+        .trx-kiri { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+        .trx-kanan { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+        .trx-nama { color: #150C09; font-size: 14px; font-weight: 700; line-height: 1.2; }
+        .trx-meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: #9E8880; font-size: 12px; line-height: 1; white-space: nowrap; }
+        .trx-metode { color: #7A6259; font-size: 11px; font-weight: 700; border: 1px solid rgba(212,43,34,0.16); border-radius: 6px; padding: 3px 7px; }
+        .trx-kode { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 11px; color: #B5A49D; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .trx-jumlah { color: #150C09; font-size: 14px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .trx-status { border-radius: 100px; padding: 3px 9px; font-size: 11px; font-weight: 700; line-height: 1; text-transform: capitalize; border: 1px solid transparent; }
+        @media (max-width: 768px) {
+          .trx-head { padding: 16px; }
+          .trx-tabel { display: none; }
+          .trx-list { display: block; }
         }
 
         .quick-link {
@@ -226,12 +266,6 @@ export default async function DashboardPage() {
 
         {/* ── HEADER ── */}
         <div className="page-header" style={{ marginBottom: '32px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-            <div style={{ width: '3px', height: '20px', borderRadius: '2px', background: 'linear-gradient(to bottom,#E83530,#D42B22)' }} />
-            <p style={{ color: '#D42B22', fontSize: '11px', fontWeight: 700, letterSpacing: '2.5px', textTransform: 'uppercase', fontFamily: 'Poppins,sans-serif' }}>
-              {isSuperAdmin ? 'Super Admin' : 'Admin'} Dashboard
-            </p>
-          </div>
           <h1 style={{ color: '#150C09', fontSize: '30px', fontWeight: 900, fontFamily: 'Poppins,sans-serif', marginBottom: '6px', letterSpacing: '-0.02em' }}>
             Overview
           </h1>
@@ -242,31 +276,15 @@ export default async function DashboardPage() {
 
         {/* ── STATS GRID ── */}
         <div className={`stats-grid ${isSuperAdmin ? 'super' : 'admin'}`}>
-          {stats.map(({ label, value, icon: Icon }, i) => {
-            const c = statColors[i % statColors.length]
+          {stats.map(({ label, value, icon: Icon }) => {
+            const utama = label.startsWith('Pendapatan') || label.startsWith('Revenue')
             return (
-              <div key={label} className="stat-card stat-card-shine" style={{
-                padding: '22px', borderRadius: '22px', position: 'relative', overflow: 'hidden',
-                background: c.bg,
-                boxShadow: `inset 0 2px 3px rgba(255,255,255,0.18), 0 8px 24px ${c.glow}, 0 16px 40px rgba(0,0,0,0.04)`,
-              }}>
-                <div style={{ position: 'absolute', top: 0, left: 22, right: 22, height: 1, background: 'linear-gradient(90deg,transparent,rgba(255,255,255,0.35),transparent)' }} />
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '16px' }}>
-                  <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '11px', fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase', fontFamily: 'Poppins,sans-serif' }}>
-                    {label}
-                  </p>
-                  <div style={{
-                    width: '36px', height: '36px', borderRadius: '11px', flexShrink: 0,
-                    background: 'rgba(255,255,255,0.18)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.25)',
-                  }}>
-                    <Icon size={16} color="white" />
-                  </div>
+              <div key={label} className={`stat-card${utama ? ' utama' : ''}`}>
+                <div className="stat-top">
+                  <p className="stat-label">{label}</p>
+                  <Icon size={16} className="stat-icon" />
                 </div>
-                <p className="stat-value" style={{ color: 'white', fontSize: '28px', fontWeight: 900, fontFamily: 'Poppins,sans-serif', lineHeight: 1, letterSpacing: '-0.03em' }}>
-                  {value}
-                </p>
+                <p className="stat-value">{value}</p>
               </div>
             )
           })}
@@ -279,7 +297,6 @@ export default async function DashboardPage() {
             {/* Quick access card */}
             <div className="glass-card" style={{ padding: '24px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
-                <div style={{ width: 3, height: 18, borderRadius: 2, background: 'linear-gradient(to bottom,#E83530,#D42B22)' }} />
                 <h3 style={{ color: '#150C09', fontSize: 15, fontWeight: 800, fontFamily: 'Poppins,sans-serif' }}>Quick Access</h3>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -298,7 +315,6 @@ export default async function DashboardPage() {
             {/* System status */}
             <div className="glass-card" style={{ padding: '24px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
-                <div style={{ width: 3, height: 18, borderRadius: 2, background: 'linear-gradient(to bottom,#059669,#047857)' }} />
                 <h3 style={{ color: '#150C09', fontSize: 15, fontWeight: 800, fontFamily: 'Poppins,sans-serif' }}>Status Sistem</h3>
               </div>
               {[
@@ -327,7 +343,6 @@ export default async function DashboardPage() {
             <div className="glass-card hwid-full-width" style={{ padding: '24px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 3, height: 18, borderRadius: 2, background: 'linear-gradient(to bottom,#7C3AED,#6D28D9)' }} />
                   <h3 style={{ color: '#150C09', fontSize: 15, fontWeight: 800, fontFamily: 'Poppins,sans-serif' }}>
                     HWID Debug — Terdaftar & Belum Terdaftar
                   </h3>
@@ -368,11 +383,7 @@ export default async function DashboardPage() {
         {/* ── ADMIN: tabel transaksi terbaru ── */}
         {!isSuperAdmin && (
           <div className="glass-card table-section" style={{ overflow: 'hidden' }}>
-            <div style={{
-              padding: '20px 24px',
-              borderBottom: '1px solid rgba(212,43,34,0.08)',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            }}>
+            <div className="trx-head">
               <div>
                 <h2 style={{ color: '#150C09', fontSize: '16px', fontWeight: 800, fontFamily: 'Poppins,sans-serif', marginBottom: '2px' }}>
                   Transaksi Terbaru
@@ -381,18 +392,40 @@ export default async function DashboardPage() {
                   {sessions.length} transaksi terakhir
                 </p>
               </div>
-              <div style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6,
-                background: 'rgba(5,150,105,0.08)', border: '1px solid rgba(5,150,105,0.18)',
-                borderRadius: '100px', padding: '5px 14px',
-                color: '#059669', fontSize: '12px', fontWeight: 700,
-              }}>
-                <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#059669' }} />
-                Live
-              </div>
+              <a href="/transactions" className="trx-link">Lihat semua</a>
             </div>
 
-            <div className="pk-table-wrap">
+            {/* HP: daftar dua baris */}
+            <ul className="trx-list">
+              {sessions.map((s: any) => {
+                const cfg = statusCfg[s.payment_status] || statusCfg.failed
+                return (
+                  <li key={s.transaction_code} className="trx-item">
+                    <div className="trx-kiri">
+                      <span className="trx-nama">{s.devices?.device_name ?? '—'}</span>
+                      <span className="trx-meta">
+                        <span className="trx-metode">{labelMetode(s.payment_method)}</span>
+                        <span>{formatWaktu(s.created_at, { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span className="trx-kode">{s.transaction_code}</span>
+                      </span>
+                    </div>
+                    <div className="trx-kanan">
+                      <span className="trx-jumlah">Rp {Number(s.amount).toLocaleString('id-ID')}</span>
+                      <span className="trx-status" style={{ background: cfg.bg, color: cfg.color, borderColor: cfg.border }}>
+                        {s.payment_status}
+                      </span>
+                    </div>
+                  </li>
+                )
+              })}
+              {!sessions.length && (
+                <li style={{ padding: '40px 16px', textAlign: 'center', color: '#C0AFA9', fontSize: '14px' }}>
+                  Belum ada transaksi
+                </li>
+              )}
+            </ul>
+
+            <div className="pk-table-wrap trx-tabel">
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(212,43,34,0.07)' }}>
@@ -458,7 +491,6 @@ export default async function DashboardPage() {
                 </tbody>
               </table>
             </div>
-            <p className="table-scroll-hint">← geser untuk melihat kolom lainnya</p>
           </div>
         )}
       </div>

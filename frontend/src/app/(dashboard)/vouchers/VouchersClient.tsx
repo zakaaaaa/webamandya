@@ -205,10 +205,6 @@ export default function VouchersClient({ vouchers, totalCount, totalPages, curre
       <div style={{fontFamily:"'Poppins',sans-serif"}}>
         {/* HEADER */}
         <div className="ph" style={{marginBottom:28}}>
-          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:6}}>
-            <div style={{width:3,height:20,borderRadius:2,background:'linear-gradient(to bottom,#E83530,#D42B22)'}}/>
-            <p style={{color:'rgba(122,98,89,0.8)',fontSize:11,fontWeight:600,letterSpacing:'2.5px',textTransform:'uppercase',fontFamily:'Poppins,sans-serif'}}>Admin · Voucher</p>
-          </div>
           <div style={{display:'flex',alignItems:'flex-end',justifyContent:'space-between',flexWrap:'wrap',gap:12}}>
             <div>
               <h1 style={{color:'#150C09',fontSize:28,fontWeight:700,fontFamily:'Poppins,sans-serif',marginBottom:4}}>Kelola Voucher</h1>

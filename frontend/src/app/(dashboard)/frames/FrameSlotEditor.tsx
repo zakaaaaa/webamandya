@@ -242,7 +242,10 @@ export default function FrameSlotEditor({
         .fse-body { display:flex; gap:16px; align-items:flex-start; }
         .fse-side  { width:210px; flex-shrink:0; display:flex; flex-direction:column; gap:10px; }
         @media (max-width: 768px) {
-          .fse-body  { flex-direction:column; }
+          /* stretch + lebar penuh: tanpa ini kolom kanvas mengikuti lebar isinya
+             sendiri, sehingga kanvas melebar melewati layar dan terpotong. */
+          .fse-body  { flex-direction:column; align-items:stretch; }
+          .fse-canvas-col { width:100%; flex:none !important; }
           /* Sebelumnya panel samping dipaksa jadi baris dan isinya saling
              berhimpitan di layar sempit. Satu kolom penuh jauh lebih terbaca. */
           .fse-side  { width:100% !important; flex-direction:column; gap:12px; }
@@ -288,9 +291,9 @@ export default function FrameSlotEditor({
           <button onClick={()=>setGuides(v=>!v)} className="tool-btn" style={{
             padding:'7px 14px', borderRadius:8, cursor:'pointer', fontSize:13,
             fontFamily:"'Poppins',sans-serif", transition:'all .15s',
-            border:`1px solid rgba(255,255,255,${guides?.2:.08})`,
-            background:`rgba(255,255,255,${guides?.07:.02})`,
-            color:`rgba(255,255,255,${guides?.6:.3})`,
+            border:`1px solid ${guides?'rgba(212,43,34,.5)':'rgba(212,43,34,0.08)'}`,
+            background:guides?'rgba(212,43,34,.15)':'rgba(212,43,34,0.025)',
+            color:guides?'#E83530':'rgba(122,98,89,0.95)',
           }}>Grid</button>
 
           <button onClick={()=>{setSlots(makeDefaults(photoCount,tgtSlots,outputWidth,outputHeight));setSelected(null)}}
@@ -313,7 +316,7 @@ export default function FrameSlotEditor({
       <div className="fse-body">
 
         {/* CANVAS COLUMN */}
-        <div ref={wrapperRef} style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', gap:8 }}>
+        <div ref={wrapperRef} className="fse-canvas-col" style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', gap:8 }}>
 
           {/* Canvas wrapper — scrollable viewport, inner canvas scales with zoom */}
           <div style={{ position:'relative', width:'100%' }}>
@@ -322,12 +325,12 @@ export default function FrameSlotEditor({
               width:'100%', height: viewportH,
               overflow: zoom > 1 ? 'auto' : 'hidden',
               border:'1.5px solid rgba(212,43,34,.25)', borderRadius:12,
-              background:'#0d0d18',
+              background:'#1E1614',
             }}>
             <div ref={canvasRef}
               onClick={()=>setSelected(null)}
               style={{
-                position:'relative', width:editorW, height:editorH,
+                position:'relative', width:editorW, height:editorH, margin:'0 auto',
                 userSelect:'none', cursor:'default', flexShrink:0,
               }}>
 

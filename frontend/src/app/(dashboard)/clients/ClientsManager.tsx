@@ -94,12 +94,6 @@ export default function ClientsManager({ initialClients }: { initialClients: Cli
         {/* Header */}
         <div className="page-anim" style={{ marginBottom:'32px', display:'flex', alignItems:'flex-start', justifyContent:'space-between', flexWrap:'wrap', gap:'14px' }}>
           <div>
-            <div style={{ display:'flex', alignItems:'center', gap:'10px', marginBottom:'6px' }}>
-              <div style={{ width:'3px', height:'20px', borderRadius:'2px', background:'linear-gradient(to bottom,#E83530,#D42B22)' }} />
-              <p style={{ color:'rgba(122,98,89,0.8)', fontSize:'11px', fontWeight:600, letterSpacing:'2.5px', textTransform:'uppercase', fontFamily:'Poppins,sans-serif' }}>
-                Super Admin
-              </p>
-            </div>
             <h1 style={{ color:'#150C09', fontSize:'28px', fontWeight:700, fontFamily:'Poppins,sans-serif', marginBottom:'4px' }}>
               Manajemen Client
             </h1>

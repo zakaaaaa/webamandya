@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useTransition } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter, usePathname } from 'next/navigation'
 import { formatWaktu } from '@/lib/waktu'
 import {
@@ -192,19 +193,22 @@ export default function GalleryClient({
             flex-shrink:1 !important;
           }
           .lb-head { flex-wrap:wrap; gap:10px }
+          .lb-title { flex:1 1 0; min-width:0 }
+          .lb-title p:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+          .lb-close { order:2 }
+          .lb-actions { order:3; flex:1 0 100% }
+          .lb-actions > * { flex:1 1 0; justify-content:center; min-height:38px; white-space:nowrap }
+          .lb-meta-list { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 16px !important }
+          .lb-backdrop { padding:12px !important }
         }
+        .lb-actions { display:flex; align-items:center; gap:8px }
+        .lb-title { margin-right:auto }
       `}</style>
 
       <div style={{ fontFamily:"'Poppins',sans-serif" }}>
 
         {/* PAGE HEADER */}
         <div className="page-header" style={{ marginBottom:'28px' }}>
-          <div style={{ display:'flex', alignItems:'center', gap:'10px', marginBottom:'6px' }}>
-            <div style={{ width:'3px', height:'20px', borderRadius:'2px', background:'linear-gradient(to bottom,#E83530,#D42B22)' }}/>
-            <p style={{ color:'rgba(122,98,89,0.8)', fontSize:'11px', fontWeight:600, letterSpacing:'2.5px', textTransform:'uppercase', fontFamily:'Poppins,sans-serif' }}>
-              {isSuperAdmin ? 'Super Admin' : 'Admin'} · Gallery
-            </p>
-          </div>
           <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'space-between', flexWrap:'wrap', gap:12 }}>
             <div>
               <h1 style={{ color:'#150C09', fontSize:'28px', fontWeight:700, fontFamily:'Poppins,sans-serif', marginBottom:'4px' }}>Galeri Foto</h1>
@@ -361,18 +365,18 @@ export default function GalleryClient({
       </div>
 
       {/* LIGHTBOX */}
-      {lightbox && (
+      {lightbox && createPortal(
         <div className="lb-backdrop" onClick={() => setLightbox(null)}
           style={{ position:'fixed',inset:0,zIndex:200,background:'rgba(0,0,0,.92)',backdropFilter:'blur(16px)',display:'flex',alignItems:'center',justifyContent:'center',padding:20 }}>
           <div className="lb-content" onClick={e => e.stopPropagation()}
             style={{ background:'#FFFFFF',border:'1px solid rgba(212,43,34,0.10)',borderRadius:20,width:'100%',maxWidth:820,maxHeight:'min(90vh, 90dvh)',overflow:'hidden',display:'flex',flexDirection:'column',boxShadow:'0 30px 80px rgba(0,0,0,0.25)' }}>
             {/* Header */}
             <div className="lb-head" style={{ padding:'16px 20px',borderBottom:'1px solid rgba(212,43,34,0.055)',display:'flex',alignItems:'center',justifyContent:'space-between',flexShrink:0 }}>
-              <div>
+              <div className="lb-title">
                 <p style={{ color:'rgba(122,98,89,0.8)',fontSize:'10px',letterSpacing:'2px',textTransform:'uppercase',fontFamily:'Poppins,sans-serif',marginBottom:2 }}>Detail Sesi</p>
                 <p style={{ color:'#150C09',fontSize:'14px',fontWeight:600,fontFamily:'monospace' }}>{lightbox.transaction_code}</p>
               </div>
-              <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+              <div className="lb-actions">
                 <a href={`/download/${lightbox.transaction_code}`} target="_blank" rel="noopener noreferrer"
                   style={{ display:'flex',alignItems:'center',gap:6,padding:'7px 12px',borderRadius:9,background:'rgba(212,43,34,.12)',border:'1px solid rgba(212,43,34,.2)',color:'#E83530',fontSize:12,fontWeight:600,textDecoration:'none' }}>
                   <ExternalLink size={12}/>Halaman Download
@@ -383,9 +387,11 @@ export default function GalleryClient({
                     <Download size={13}/>Download Strip
                   </button>
                 )}
-                <button onClick={() => setLightbox(null)}
-                  style={{ width:32,height:32,borderRadius:8,background:'rgba(212,43,34,0.055)',border:'1px solid rgba(212,43,34,0.07)',color:'rgba(74,46,34,0.9)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',fontSize:16 }}>✕</button>
               </div>
+              <button className="lb-close" onClick={() => setLightbox(null)} aria-label="Tutup"
+                style={{ width:32,height:32,flexShrink:0,borderRadius:8,background:'rgba(212,43,34,0.055)',border:'1px solid rgba(212,43,34,0.07)',color:'rgba(74,46,34,0.9)',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center' }}>
+                <X size={16}/>
+              </button>
             </div>
             {/* Body */}
             <div className="lb-body" style={{ display:'flex', flex:1, overflow:'hidden', minHeight:0 }}>
@@ -394,8 +400,9 @@ export default function GalleryClient({
                 <div style={{ display:'flex', gap:6 }}>
                   {(['strip','photos'] as const).map(tab => (
                     <button key={tab} onClick={() => setLightboxTab(tab)}
-                      style={{ padding:'6px 14px',borderRadius:8,border:'1px solid',fontSize:12,fontWeight:600,cursor:'pointer',background:lightboxTab===tab?'rgba(212,43,34,.2)':'rgba(212,43,34,0.04)',borderColor:lightboxTab===tab?'rgba(212,43,34,.4)':'rgba(212,43,34,0.07)',color:lightboxTab===tab?'#E83530':'rgba(122,98,89,0.8)',fontFamily:"'Poppins',sans-serif" }}>
-                      {tab==='strip' ? '📸 Strip' : `🖼 ${lightbox.photos.length} Foto`}
+                      style={{ padding:'6px 14px',borderRadius:8,border:'1px solid',fontSize:12,fontWeight:600,cursor:'pointer',background:lightboxTab===tab?'rgba(212,43,34,.2)':'rgba(212,43,34,0.04)',borderColor:lightboxTab===tab?'rgba(212,43,34,.4)':'rgba(212,43,34,0.07)',color:lightboxTab===tab?'#E83530':'rgba(122,98,89,0.8)',fontFamily:"'Poppins',sans-serif",display:'inline-flex',alignItems:'center',gap:6 }}>
+                      {tab==='strip' ? <Layers size={13}/> : <Images size={13}/>}
+                      {tab==='strip' ? 'Strip' : `${lightbox.photos.length} Foto`}
                     </button>
                   ))}
                 </div>
@@ -422,7 +429,7 @@ export default function GalleryClient({
               <div className="lb-meta" style={{ width:220,borderLeft:'1px solid rgba(212,43,34,0.055)',padding:20,flexShrink:0,overflow:'auto',display:'flex',flexDirection:'column',gap:16 }}>
                 <div>
                   <p style={{ color:'rgba(158,136,128,0.85)',fontSize:'10px',letterSpacing:'1.5px',textTransform:'uppercase',fontFamily:'Poppins,sans-serif',marginBottom:10 }}>Info Sesi</p>
-                  <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+                  <div className="lb-meta-list" style={{ display:'flex', flexDirection:'column', gap:10 }}>
                     {([
                       { label:'Status',    value:lightbox.payment_status, badge:true  },
                       { label:'Metode',    value:lightbox.payment_method,  badge:false },
@@ -459,7 +466,8 @@ export default function GalleryClient({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   )

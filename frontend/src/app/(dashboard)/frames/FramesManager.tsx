@@ -319,14 +319,15 @@ export default function FramesManager({
     const expectedSlotsEdit = editingFrame.photo_slots?.length || editingFrame.photo_count
     return (
       <div style={{ fontFamily:"'Poppins',sans-serif", maxWidth:1200, margin:'0 auto' }}>
-        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+        <style>{`@keyframes spin{to{transform:rotate(360deg)}}
+          @media (max-width:640px){ .es-head{justify-content:space-between} .es-title{order:3;flex:1 0 100%!important} .es-title h2{font-size:18px!important} }`}</style>
 
-        <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:22, flexWrap:'wrap' }}>
+        <div className="es-head" style={{ display:'flex', alignItems:'center', gap:12, marginBottom:22, flexWrap:'wrap' }}>
           <button onClick={()=>{setView('list');setError('')}}
             style={{ display:'flex', alignItems:'center', gap:6, background:'rgba(212,43,34,0.055)', border:'1px solid rgba(212,43,34,0.08)', borderRadius:9, padding:'8px 14px', color:'rgba(74,46,34,0.9)', cursor:'pointer', fontSize:13, fontFamily:"'Poppins',sans-serif" }}>
             <ChevronLeft size={14}/>Kembali
           </button>
-          <div style={{ flex:1, minWidth:0 }}>
+          <div className="es-title" style={{ flex:1, minWidth:0 }}>
             <h2 style={{ color:'#150C09', fontSize:20, fontWeight:700, fontFamily:'Poppins,sans-serif', marginBottom:3 }}>
               Edit Slot — {editingFrame.name}
             </h2>
@@ -337,7 +338,7 @@ export default function FramesManager({
               <span style={{ color:'rgba(158,136,128,0.95)', fontSize:12, fontFamily:'Poppins,sans-serif' }}>Kertas cetak:</span>
               {PAPER_SIZES.map(ps => (
                 <button key={ps} onClick={()=>setEditPaper(ps)}
-                  style={{ padding:'4px 12px', background: editPaper===ps ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: editPaper===ps ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(255,255,255,.09)', borderRadius:6, color: editPaper===ps ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
+                  style={{ padding:'4px 12px', background: editPaper===ps ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: editPaper===ps ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(212,43,34,0.1)', borderRadius:6, color: editPaper===ps ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
                   {ps}
                 </button>
               ))}
@@ -631,7 +632,7 @@ export default function FramesManager({
               <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
                 {SIZE_PRESETS.map(p => (
                   <button key={p.label} onClick={()=>setForm(prev=>({...prev,output_width:p.w,output_height:p.h,paper_size:p.paper}))}
-                    style={{ padding:'5px 12px', background: form.output_width===p.w&&form.output_height===p.h ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: form.output_width===p.w&&form.output_height===p.h ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(255,255,255,.09)', borderRadius:6, color: form.output_width===p.w&&form.output_height===p.h ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:12, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
+                    style={{ padding:'5px 12px', background: form.output_width===p.w&&form.output_height===p.h ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: form.output_width===p.w&&form.output_height===p.h ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(212,43,34,0.1)', borderRadius:6, color: form.output_width===p.w&&form.output_height===p.h ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:12, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
                     {p.label}
                   </button>
                 ))}
@@ -647,7 +648,7 @@ export default function FramesManager({
               <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
                 {PAPER_SIZES.map(ps => (
                   <button key={ps} onClick={()=>setForm(prev=>({...prev, paper_size:ps}))}
-                    style={{ padding:'7px 16px', background: form.paper_size===ps ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: form.paper_size===ps ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(255,255,255,.09)', borderRadius:7, color: form.paper_size===ps ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
+                    style={{ padding:'7px 16px', background: form.paper_size===ps ? 'rgba(212,43,34,.18)' : 'rgba(212,43,34,0.04)', border: form.paper_size===ps ? '1px solid rgba(212,43,34,.4)' : '1px solid rgba(212,43,34,0.1)', borderRadius:7, color: form.paper_size===ps ? '#E83530' : 'rgba(122,98,89,0.88)', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
                     {ps}
                   </button>
                 ))}
@@ -746,27 +747,42 @@ export default function FramesManager({
       <style>{`
         @keyframes fade-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
         @keyframes spin{to{transform:rotate(360deg)}}
-        .fc{transition:transform .18s,box-shadow .18s;}
-        .fc:hover{transform:translateY(-3px);box-shadow:0 14px 36px rgba(0,0,0,.45)!important;}
+        .fc{transition:border-color .18s;}
+        .fc:hover{border-color:rgba(212,43,34,.3)!important;}
+        .fm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:18px;}
+        .fm-thumb{height:200px;}
+        .fm-chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:18px;}
+        .fm-head{margin-bottom:28px;}
+        /* HP: dua kolom kartu ringkas, chip kategori satu baris yang bisa digeser,
+           tombol aksi selebar layar — bukan satu kartu raksasa per layar. */
+        @media (max-width:560px){
+          .fm-head{margin-bottom:18px;}
+          .fm-head h1{font-size:22px!important;}
+          .fm-head-aksi{width:100%;}
+          .fm-head-aksi>button{flex:1 1 0;justify-content:center;padding:10px 12px!important;}
+          .fm-chips{flex-wrap:nowrap;overflow-x:auto;margin:0 0 14px;padding:0 0 2px;scrollbar-width:none;}
+          .fm-chips::-webkit-scrollbar{display:none;}
+          .fm-chips>button{flex-shrink:0;}
+          .fm-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+          .fm-thumb{height:180px;}
+          .fm-body{padding:10px!important;}
+          .fm-body select{font-size:12px!important;padding:6px 6px!important;}
+        }
       `}</style>
 
       {/* Header */}
-      <div style={{ marginBottom:28, display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:14, flexWrap:'wrap' }}>
+      <div className="fm-head" style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:14, flexWrap:'wrap' }}>
         <div>
-          <div style={{ display:'flex', alignItems:'center', gap:9, marginBottom:6 }}>
-            <div style={{ width:3, height:20, borderRadius:2, background:'linear-gradient(to bottom,#E83530,#D42B22)' }}/>
-            <p style={{ color:'rgba(122,98,89,0.8)', fontSize:11, fontWeight:600, letterSpacing:'2px', textTransform:'uppercase', fontFamily:'Poppins,sans-serif' }}>Admin</p>
-          </div>
           <h1 style={{ color:'#150C09', fontSize:28, fontWeight:700, fontFamily:'Poppins,sans-serif', marginBottom:4 }}>Manajemen Frame</h1>
           <p style={{ color:'rgba(122,98,89,0.88)', fontSize:14 }}>{frames.length} frame tersedia</p>
         </div>
-        <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
+        <div className="fm-head-aksi" style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
           <button onClick={()=>{setError('');setView('categories')}}
             style={{ display:'flex', alignItems:'center', gap:8, background:'rgba(212,43,34,0.055)', border:'1px solid rgba(212,43,34,0.1)', borderRadius:12, padding:'11px 18px', color:'rgba(74,46,34,0.9)', fontSize:14, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
             <Tags size={16}/>Kategori{categories.length ? ` (${categories.length})` : ''}
           </button>
           <button onClick={()=>{resetCreate();setView('create')}}
-            style={{ display:'flex', alignItems:'center', gap:8, background:'linear-gradient(135deg,#E83530,#C02018)', border:'none', borderRadius:12, padding:'11px 20px', color:'#fff', fontSize:14, fontWeight:600, cursor:'pointer', boxShadow:'0 4px 16px rgba(212,43,34,.35)', fontFamily:"'Poppins',sans-serif" }}>
+            style={{ display:'flex', alignItems:'center', gap:8, background:'linear-gradient(135deg,#E83530,#C02018)', border:'none', borderRadius:12, padding:'11px 20px', color:'#fff', fontSize:14, fontWeight:600, cursor:'pointer', fontFamily:"'Poppins',sans-serif" }}>
             <Plus size={16}/>Upload Frame
           </button>
         </div>
@@ -782,7 +798,7 @@ export default function FramesManager({
           kategori, supaya halaman ini tidak berubah bagi klien yang tidak
           memakai fitur ini. */}
       {categories.length > 0 && (
-        <div style={{ display:'flex', gap:7, flexWrap:'wrap', marginBottom:18 }}>
+        <div className="fm-chips">
           {[
             { id:'all',  label:'Semua',   n:frames.length, mati:false },
             ...kategoriUrut.map(c => ({ id:c.id, label:c.name, n:frames.filter(f=>f.category_id===c.id).length, mati:!c.is_active })),
@@ -820,27 +836,28 @@ export default function FramesManager({
           </button>
         </div>
         ) : (
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(200px,100%),1fr))', gap:18 }}>
+        <div className="fm-grid">
           {framesTampil.map((frame, i) => (
             <div key={frame.id} className="fc"
-              style={{ background:'rgba(212,43,34,0.05)', border:'1px solid rgba(212,43,34,0.07)', borderRadius:16, overflow:'hidden', boxShadow:'0 4px 14px rgba(0,0,0,.28)', position:'relative', animation:'fade-up .35s ease both', animationDelay:`${i*.04}s` }}>
+              style={{ background:'#fff', border:'1px solid rgba(212,43,34,0.12)', borderRadius:14, overflow:'hidden', position:'relative', animation:'fade-up .3s ease both', animationDelay:`${Math.min(i,8)*.03}s` }}>
 
-              <div style={{ position:'absolute', top:9, left:9, right:9, zIndex:2, display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:5 }}>
-                <div style={{ background:frame.photo_slots?'rgba(212,43,34,.9)':'rgba(245,158,11,.85)', borderRadius:6, padding:'3px 8px', fontSize:11, fontWeight:700, color:'#150C09' }}>
-                  {frame.photo_slots ? `${frame.photo_slots.length} slot` : 'No slot'}
+              <div style={{ position:'absolute', top:8, left:8, right:8, zIndex:2, display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:5 }}>
+                <div style={{ background:'#fff', border:`1px solid ${frame.photo_slots?'rgba(21,12,9,0.12)':'rgba(217,119,6,0.4)'}`, borderRadius:6, padding:'2px 7px', fontSize:11, fontWeight:600, color:frame.photo_slots?'#4A2E22':'#B45309' }}>
+                  {frame.photo_slots ? `${frame.photo_slots.length} slot` : 'Belum ada slot'}
                 </div>
-                <div style={{ background:frame.is_active?'rgba(16,185,129,.9)':'rgba(239,68,68,.85)', borderRadius:6, padding:'3px 8px', fontSize:11, fontWeight:700, color:'#150C09' }}>
-                  {frame.is_active ? 'AKTIF' : 'OFF'}
+                <div style={{ display:'inline-flex', alignItems:'center', gap:5, background:'#fff', border:'1px solid rgba(21,12,9,0.12)', borderRadius:6, padding:'2px 7px', fontSize:11, fontWeight:600, color:frame.is_active?'#047857':'#9E8880' }}>
+                  <span style={{ width:6, height:6, borderRadius:'50%', background:frame.is_active?'#059669':'#C0AFA9' }}/>
+                  {frame.is_active ? 'Aktif' : 'Nonaktif'}
                 </div>
               </div>
 
-              <div style={{ height:200, background:'rgba(0,0,0,.25)', display:'flex', alignItems:'center', justifyContent:'center', overflow:'hidden' }}>
+              <div className="fm-thumb" style={{ background:'#F4EFEC', display:'flex', alignItems:'center', justifyContent:'center', overflow:'hidden' }}>
                 <img src={frame.image_url} alt={frame.name}
-                  style={{width:'100%',height:'100%',objectFit:'contain',padding:8}}
+                  style={{width:'100%',height:'100%',objectFit:'contain',padding:'28px 6px 8px'}}
                   onError={e=>{(e.target as HTMLImageElement).style.display='none'}}/>
               </div>
 
-              <div style={{ padding:'13px 15px' }}>
+              <div className="fm-body" style={{ padding:'13px 15px' }}>
                 <p style={{ color:'#150C09', fontSize:14, fontWeight:600, marginBottom:8, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{frame.name}</p>
                 <div style={{ display:'flex', gap:5, flexWrap:'wrap', marginBottom:11 }}>
                   <span style={{ background:'rgba(212,43,34,.15)', color:'#E83530', border:'1px solid rgba(212,43,34,.2)', borderRadius:6, padding:'3px 8px', fontSize:12, fontWeight:600 }}>

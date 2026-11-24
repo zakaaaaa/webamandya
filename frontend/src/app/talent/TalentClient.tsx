@@ -221,12 +221,6 @@ export default function TalentClient({
           gap: 16, flexWrap: 'wrap', marginBottom: 26,
         }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-              <div style={{ width: 3, height: 20, borderRadius: 2, background: 'linear-gradient(to bottom,#E83530,#D42B22)' }} />
-              <p style={{ color: C.aksen, fontSize: 11, fontWeight: 700, letterSpacing: '2.5px', textTransform: 'uppercase' }}>
-                Pabrik Kenangan
-              </p>
-            </div>
             <h1 style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.02em' }}>Talent Pool</h1>
             <p style={{ color: C.teks4, fontSize: 13.5, marginTop: 4 }}>
               Crew freelance yang mendaftar lewat pabrikenangan.my.id/karir
