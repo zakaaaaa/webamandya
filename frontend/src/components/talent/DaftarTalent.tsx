@@ -246,6 +246,11 @@ export default function DaftarTalent({ pelamar }: { pelamar: Pelamar[] }) {
           .tl-pilih { padding:8px 30px 8px 12px; }
           .tl-ig { min-height:42px; padding:0 14px; }
           .tl-chip { padding:8px 12px; }
+          /* Cari dan CSV satu baris; tombolnya diringkas jadi "CSV". */
+          .tl-alat { flex-wrap:nowrap; gap:8px; align-items:stretch; }
+          .tl-cari { flex:1 1 auto; }
+          .tl-alat .tl-tombol { flex:0 0 auto; padding:0 12px; }
+          .tl-hp-sembunyi { display:none; }
         }
       `}</style>
 
@@ -265,8 +270,8 @@ export default function DaftarTalent({ pelamar }: { pelamar: Pelamar[] }) {
             spellCheck={false}
           />
         </div>
-        <button className="tl-tombol" onClick={unduhCsv} disabled={tampil.length === 0}>
-          <Download size={15} /> Unduh CSV
+        <button className="tl-tombol" onClick={unduhCsv} disabled={tampil.length === 0} aria-label="Unduh CSV">
+          <Download size={15} /> <span className="tl-hp-sembunyi">Unduh </span>CSV
         </button>
       </div>
 
@@ -302,11 +307,13 @@ export default function DaftarTalent({ pelamar }: { pelamar: Pelamar[] }) {
                     <div className="pk-mbaris">
                       <div className="pk-mkiri">
                         <span className="pk-mjudul" style={{ fontSize: 15 }}>{p.full_name}</span>
-                        <span className="pk-mmeta">
-                          <span style={{ color: C.teks2, fontVariantNumeric: 'tabular-nums' }}>{nomorTampil(p.phone)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>Daftar {tanggalDaftar(p.created_at)}</span>
+                        {/* Nomor dan tanggal di baris sendiri-sendiri: kolom kiri
+                            menyempit oleh pilihan status, dan pemisah "·" yang
+                            terpotong di ujung baris tampak seperti salah ketik. */}
+                        <span style={{ color: C.teks2, fontSize: 13, lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }}>
+                          {nomorTampil(p.phone)}
                         </span>
+                        <span className="pk-msub" style={{ fontSize: 12 }}>Daftar {tanggalDaftar(p.created_at)}</span>
                         {lain.length > 0 && <span className="tl-lain">{lain.join(' · ')}</span>}
                       </div>
                       <PilihStatus p={p} onUbah={ubahStatus} />
