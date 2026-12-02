@@ -1,4 +1,5 @@
 import { ambilSesiAdmin } from '@/lib/admin-session'
+import { bolehLihatTalent } from '@/lib/talent-akses'
 import Sidebar from '@/components/dashboard/Sidebar'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -96,7 +97,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         }} />
 
         {/* Sidebar */}
-        <Sidebar role={adminUser.role} />
+        <Sidebar role={adminUser.role} talent={bolehLihatTalent(adminUser)} />
 
         {/* Main content */}
         <main className="dashboard-main">

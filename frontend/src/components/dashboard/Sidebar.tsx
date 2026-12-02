@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase'
-import { LayoutDashboard, Receipt, Images, Frame, Ticket, Monitor, Users, LogOut, Settings, Menu, X, Sparkles, Stamp } from 'lucide-react'
+import { LayoutDashboard, Receipt, Images, Frame, Ticket, Monitor, Users, LogOut, Settings, Menu, X, Sparkles, Stamp, UserSearch } from 'lucide-react'
 
 const adminNav = [
   { href: '/dashboard',    label: 'Overview',  icon: LayoutDashboard },
@@ -25,6 +25,15 @@ const superAdminNav = [
   { href: '/transactions', label: 'Transaksi', icon: Receipt },
 ]
 
+// Hanya untuk akun yang lolos bolehLihatTalent (lib/talent-akses.ts), yang
+// dihitung di server oleh layout. Diletakkan sebelum Pengaturan kalau ada.
+const talentNav = { href: '/talent-pool', label: 'Talent Pool', icon: UserSearch }
+
+function denganTalent(nav: typeof adminNav) {
+  const i = nav.findIndex((n) => n.href === '/settings')
+  return i < 0 ? [...nav, talentNav] : [...nav.slice(0, i), talentNav, ...nav.slice(i)]
+}
+
 function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <img
@@ -37,11 +46,12 @@ function Brand({ compact = false }: { compact?: boolean }) {
   )
 }
 
-export default function Sidebar({ role }: { role: string }) {
+export default function Sidebar({ role, talent = false }: { role: string; talent?: boolean }) {
   const pathname = usePathname()
   const router   = useRouter()
   const supabase = createClient()
-  const navItems = role === 'super_admin' ? superAdminNav : adminNav
+  const navDasar = role === 'super_admin' ? superAdminNav : adminNav
+  const navItems = talent ? denganTalent(navDasar) : navDasar
 
   const [open, setOpen] = useState(false)
 

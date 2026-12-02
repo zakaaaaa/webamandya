@@ -3,6 +3,8 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 
 import { DASH_COOKIE, sesiSah } from '@/lib/dash-auth'
+import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { bolehLihatTalent } from '@/lib/talent-akses'
 
 /*
  * Ubah status penanganan satu pelamar.
@@ -10,14 +12,28 @@ import { DASH_COOKIE, sesiSah } from '@/lib/dash-auth'
  * Rute /api/* TIDAK dilewati proxy (lihat matcher di proxy.ts), jadi
  * penjagaan sesi WAJIB diulang di sini. Kalau tidak, siapa pun yang menebak
  * alamat endpoint ini bisa mengubah data tanpa pernah melihat halaman masuk.
+ *
+ * Dua pintu yang sah, sama dengan dua tempat daftar ini tampil:
+ *   - cookie sandi bersama dash.pabrikenangan.my.id;
+ *   - sesi dasbor app.pabrikenangan.my.id yang lolos bolehLihatTalent.
  */
 
 const STATUS_SAH = new Set(['baru', 'dihubungi', 'siap', 'tidak_cocok'])
 
-export async function POST(req: Request) {
+async function berwenang(): Promise<boolean> {
   const jar = await cookies()
-  const sah = await sesiSah(jar.get(DASH_COOKIE)?.value, process.env.DASH_PASSWORD ?? '')
-  if (!sah) return NextResponse.json({ error: 'Tidak berwenang.' }, { status: 401 })
+  if (await sesiSah(jar.get(DASH_COOKIE)?.value, process.env.DASH_PASSWORD ?? '')) return true
+
+  const supabase = await createServerSupabaseClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return false
+  const { data: admin } = await supabase
+    .from('admin_users').select('role, client_id').eq('id', user.id).single()
+  return bolehLihatTalent(admin)
+}
+
+export async function POST(req: Request) {
+  if (!(await berwenang())) return NextResponse.json({ error: 'Tidak berwenang.' }, { status: 401 })
 
   let id = ''
   let status = ''
