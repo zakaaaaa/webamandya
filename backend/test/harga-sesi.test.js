@@ -30,6 +30,11 @@ const FRAMES = {
   'f-koran':    { client_id: KLIEN, harga: 30000, bookpaper: 20000 },
 };
 
+const VOUCHERS = {
+  'v-10rb': { discount_type: 'fixed', discount_value: 10000 },
+  'v-full': { discount_type: 'full', discount_value: 100 },
+};
+
 function dunia({ status = 'pending', setelanUnit = null, gagalFrame = false, lunasDuluan = false } = {}) {
   const tulis = [];
   let baca = 0;
@@ -56,6 +61,7 @@ function dunia({ status = 'pending', setelanUnit = null, gagalFrame = false, lun
               error: null,
             };
           }
+          if (table === 'vouchers') return { data: VOUCHERS[q.filter.id] ?? null, error: null };
           if (table === 'client_settings') return { data: { session_price: 30000 }, error: null };
           if (table === 'device_settings') {
             return { data: setelanUnit ? { session_price: setelanUnit } : null, error: null };
@@ -212,6 +218,32 @@ test('app lama di frame koran tanpa pilihan kertas: glossy, harga kategori', asy
   const hasil = await sesuaikanHargaSesi(sesi({ frame_id: 'f-koran' }));
   assert.strictEqual(hasil.amount, 30000);
   assert.strictEqual(hasil.paper_type, 'glossy');
+});
+
+// ── Voucher potongan ──
+
+// Bug 16 Sep: voucher potongan Rp menandai sesi gratis. Sekarang sisa
+// tagihannya dibayar lewat QRIS, dan /payment/generate memanggil fungsi ini
+// tepat sebelum invoice — tanpa voucher di sini QR menagih harga penuh.
+test('sesi bervoucher potongan: amount = harga dikurangi potongan, original = harga penuh', async () => {
+  const w = dunia();
+  const hasil = await sesuaikanHargaSesi(sesi({ frame_id: 'f-keychain', voucher_id: 'v-10rb' }));
+  assert.strictEqual(hasil.amount, 25000);
+  assert.strictEqual(hasil.original_amount, 35000);
+  assert.deepStrictEqual(w.tulis[0].patch, { amount: 25000, original_amount: 35000 });
+});
+
+test('sesi bervoucher yang harganya sudah terpotong: tidak menulis apa pun', async () => {
+  const w = dunia();
+  const s = sesi({ frame_id: 'f-keychain', voucher_id: 'v-10rb', amount: 25000, original_amount: 35000 });
+  assert.strictEqual(await sesuaikanHargaSesi(s), s);
+  assert.strictEqual(w.tulis.length, 0);
+});
+
+test('voucher sesi sudah dihapus dari dasbor: harga penuh', async () => {
+  dunia();
+  const hasil = await sesuaikanHargaSesi(sesi({ frame_id: 'f-keychain', voucher_id: 'v-hilang', amount: 25000 }));
+  assert.strictEqual(hasil.amount, 35000);
 });
 
 test('sesi app lama tanpa frame sama sekali: harga default', async () => {

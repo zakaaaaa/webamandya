@@ -2,7 +2,8 @@ const express = require('express');
 const router = express.Router();
 const axios = require('axios');
 const { v4: uuidv4 } = require('uuid');
-const { supabase } = require('../middleware/validateDevice');
+const { supabase, validateDevice } = require('../middleware/validateDevice');
+const { sendMessage, esc } = require('../utils/telegram');
 const { generateSignature, getTimestamp } = require('../utils/doku');
 const {
   KOLOM_SESI,
@@ -14,6 +15,7 @@ const {
 } = require('../utils/pembayaran');
 const { sesiBasi } = require('../utils/pembayaran-logika');
 const { sesuaikanHargaSesi } = require('../utils/harga-sesi');
+const snap = require('../utils/doku-snap');
 
 async function cariSesi(transactionCode) {
   const { data, error } = await supabase
@@ -36,7 +38,9 @@ router.post('/generate', async (req, res) => {
   // frame_id opsional (app baru): frame yang sedang dipakai pelanggan, jaring
   // pengaman kalau attach-frame di latar gagal. Diperiksa milik klien sesi.
   // paper_type opsional: kertas pilihan pelanggan di frame newspaper A4.
-  const { session_uuid, frame_id, paper_type } = req.body;
+  // qr_native (app baru): kiosk bisa menggambar QR sendiri dari qr_content,
+  // jadi untuk klien yang dikonfigurasi dibuatkan QR SNAP, bukan halaman Checkout.
+  const { session_uuid, frame_id, paper_type, qr_native } = req.body;
 
   if (!session_uuid) {
     return res.status(400).json({ success: false, message: 'session_uuid wajib diisi.' });
@@ -71,6 +75,38 @@ router.post('/generate', async (req, res) => {
     //    inilah angka yang benar-benar masuk ke order DOKU.
     const sesiBerharga = await sesuaikanHargaSesi(session, { frameId: frame_id, paperType: paper_type });
     const amountNum = parseInt(sesiBerharga.amount) || 0;
+    // 3a. QR SNAP: kiosk cukup menerima teks QR (~240 karakter) alih-alih
+    //     memuat halaman checkout DOKU — yang paling sering gagal di sinyal
+    //     lokasi yang putus-sambung. Gagal apa pun → lanjut ke Checkout.
+    if (qr_native === true && snap.snapAktifUntuk(doku_client_id)) {
+      const nomorQr = await buatInvoice(sesiBerharga, amountNum, 'snap');
+      try {
+        const qr = await snap.buatQr({ secretKey: doku_secret_key, invoiceNumber: nomorQr, amount: amountNum });
+        if (session.payment_status !== 'pending') {
+          await bukaKembaliSesi(session.id);
+        }
+        console.log('[Payment] QR SNAP dibuat untuk', session_uuid, 'invoice:', nomorQr);
+        return res.status(200).json({
+          success: true,
+          payment_url: null,
+          qr_content: qr.qrContent,
+          amount: amountNum,
+          expires_at: qr.berlakuSampai,
+          invoice_number: nomorQr,
+          message: 'Berhasil membuat QR pembayaran'
+        });
+      } catch (error) {
+        // 4xx = DOKU menolak, QR pasti tidak terbentuk. Timeout/5xx dibiarkan
+        // 'pending' — rekonsiliasi yang memastikan nanti.
+        const kode = error?.response?.status;
+        if (kode >= 400 && kode < 500) {
+          await simpanStatusInvoice(nomorQr, 'failed').catch((e) =>
+            console.error('[Payment] Gagal menandai invoice SNAP failed:', e.message));
+        }
+        console.error('[Payment] QR SNAP gagal, pakai Checkout:', error?.response?.data || error.message);
+      }
+    }
+
     const invoiceNumber = await buatInvoice(sesiBerharga, amountNum);
 
     const targetPath = '/checkout/v1/payment';
@@ -205,6 +241,65 @@ router.post('/check-status', async (req, res) => {
     // kembalikan status terakhir yang tersimpan supaya app tetap menunggu.
     console.error('[Payment] Gagal cek status:', error.message);
     return res.status(200).json({ status: session.payment_status });
+  }
+});
+
+// POST /api/payment/manual  (kiosk: operator menekan "Sudah Dibayar")
+//
+// Cadangan saat sinyal lokasi tidak sanggup memuat QR dinamis: kiosk
+// menampilkan QRIS statis, pelanggan mengetik nominal sendiri, operator
+// memeriksa uang masuk di HP lalu mengonfirmasi. Kiosk mencatatnya di antrean
+// lokal dan mengirim ke sini begitu sinyal kembali — bisa jauh setelah
+// kejadian, jadi paid_at memakai waktu konfirmasi dari kiosk.
+//
+// Tidak ada bukti dari DOKU (QRIS statis tidak punya nomor invoice), maka
+// setiap catatan dikirim ke Telegram untuk dicocokkan dengan mutasi DOKU.
+router.post('/manual', validateDevice, async (req, res) => {
+  const { session_uuid, amount, confirmed_at } = req.body;
+  if (!session_uuid) {
+    return res.status(400).json({ success: false, message: 'session_uuid wajib diisi.' });
+  }
+
+  try {
+    const session = await cariSesi(session_uuid);
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Session tidak ditemukan.' });
+    }
+    if (session.device_id !== req.device.id) {
+      return res.status(403).json({ success: false, message: 'Sesi milik perangkat lain.' });
+    }
+    // Idempoten: antrean kiosk boleh mengirim ulang.
+    if (session.payment_status === 'paid' || session.payment_status === 'free') {
+      return res.status(200).json({ success: true, status: session.payment_status });
+    }
+
+    const waktu = Date.parse(confirmed_at);
+    const paidAt = Number.isNaN(waktu) || waktu > Date.now() + 5 * 60 * 1000
+      ? new Date().toISOString()
+      : new Date(waktu).toISOString();
+    const { data, error } = await supabase
+      .from('sessions')
+      .update({ payment_status: 'paid', payment_method: 'qris_manual', paid_at: paidAt })
+      .eq('id', session.id)
+      .in('payment_status', ['pending', 'expired', 'failed'])
+      .select('payment_status')
+      .maybeSingle();
+    if (error) throw new Error(`Gagal menandai sesi: ${error.message}`);
+
+    const nominal = Number(amount) || Number(session.amount) || 0;
+    console.log('[Payment] Bayar manual dicatat:', session_uuid, nominal, paidAt);
+    sendMessage([
+      '<b>🧾 Pembayaran QRIS manual</b>',
+      `Sesi <code>${esc(session_uuid)}</code>`,
+      `Nominal: <b>Rp${esc(nominal.toLocaleString('id-ID'))}</b> (harga sesi Rp${esc(Number(session.amount || 0).toLocaleString('id-ID'))})`,
+      `Dikonfirmasi operator: ${esc(new Date(paidAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }))} WIB`,
+      'Cocokkan dengan mutasi QRIS statis di dasbor DOKU.',
+    ].join('\n'));
+
+    return res.status(200).json({ success: true, status: data?.payment_status || 'paid' });
+  } catch (error) {
+    console.error('[Payment] manual:', error.message);
+    return res.status(500).json({ success: false, message: 'Gagal mencatat pembayaran manual.' });
   }
 });
 

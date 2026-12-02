@@ -20,15 +20,67 @@ const INVOICE_MUDA_MS = 10 * 60 * 1000;
 // pelanggan bisa membayar QR yang masih berlaku setelah sesinya ditutup.
 const STATUS_BELUM_LUNAS = ['pending', 'expired', 'failed'];
 
-function buatNomorInvoice(transactionCode, nowMs = Date.now()) {
+// Masa berlaku QR SNAP (validityPeriod), disamakan dengan payment_due_date Checkout.
+const QR_SNAP_BERLAKU_MS = 30 * 60 * 1000;
+// DOKU tidak menjanjikan status QR SNAP berubah setelah kedaluwarsa. QR yang
+// masih "menunggu" selewat ini dianggap kedaluwarsa, supaya penyapu bisa
+// menutup sesinya. Kelonggaran 5 menit untuk selisih jam dan pembayaran telat.
+const QR_SNAP_KEDALUWARSA_MS = QR_SNAP_BERLAKU_MS + 5 * 60 * 1000;
+
+// Jenis invoice terbaca dari nomornya: -p = DOKU Checkout, -q = QRIS SNAP.
+// Tabel payment_invoices tidak perlu kolom baru, dan invoice lama tetap -p.
+const JENIS_INVOICE = { checkout: 'p', snap: 'q' };
+const POLA_INVOICE = /-([pq])([0-9a-z]+)$/;
+
+function buatNomorInvoice(transactionCode, nowMs = Date.now(), jenis = 'checkout') {
   if (!transactionCode || typeof transactionCode !== 'string') {
     throw new Error('transaction_code kosong.');
   }
-  const nomor = `${transactionCode}-p${nowMs.toString(36)}`;
+  const huruf = JENIS_INVOICE[jenis];
+  if (!huruf) throw new Error(`Jenis invoice tidak dikenal: ${jenis}`);
+  const nomor = `${transactionCode}-${huruf}${nowMs.toString(36)}`;
   if (nomor.length > MAKS_PANJANG_INVOICE) {
     throw new Error(`Nomor invoice ${nomor.length} karakter, DOKU membatasi ${MAKS_PANJANG_INVOICE}.`);
   }
   return nomor;
+}
+
+function invoiceSnap(nomor) {
+  return POLA_INVOICE.exec(nomor || '')?.[1] === 'q';
+}
+
+/** Waktu pembuatan (ms) yang tersandi di nomor invoice, atau null. */
+function waktuInvoice(nomor) {
+  const m = POLA_INVOICE.exec(nomor || '');
+  if (!m) return null;
+  const ms = parseInt(m[2], 36);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Terjemahkan jawaban POST qr-mpm-query SNAP.
+ * latestTransactionStatus mengikuti standar SNAP BI: 00 sukses, 01 initiated,
+ * 02 paying, 03 pending, 04 refunded, 05 canceled, 06 failed, 07 not found.
+ * @returns {'paid'|'expired'|'failed'|'open'|'not_found'|'unknown'}
+ */
+function klasifikasiStatusSnap(httpStatus, data, nomor, nowMs = Date.now()) {
+  if (httpStatus === 404) return 'not_found';
+  if (!(httpStatus >= 200 && httpStatus < 300)) return 'unknown';
+  switch (data?.latestTransactionStatus) {
+    case '00': return 'paid';
+    case '04':
+    case '06': return 'failed';
+    case '05': return 'expired';
+    case '07': return 'not_found';
+    case '01':
+    case '02':
+    case '03': {
+      const dibuat = waktuInvoice(nomor);
+      if (dibuat != null && nowMs - dibuat > QR_SNAP_KEDALUWARSA_MS) return 'expired';
+      return 'open';
+    }
+    default: return 'unknown';
+  }
 }
 
 /**
@@ -186,7 +238,12 @@ module.exports = {
   SESI_BASI_MS,
   INVOICE_MUDA_MS,
   STATUS_BELUM_LUNAS,
+  QR_SNAP_BERLAKU_MS,
+  QR_SNAP_KEDALUWARSA_MS,
   buatNomorInvoice,
+  invoiceSnap,
+  waktuInvoice,
+  klasifikasiStatusSnap,
   klasifikasiStatusDoku,
   kelasEfektif,
   statusInvoiceBaru,

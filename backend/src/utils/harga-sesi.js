@@ -14,7 +14,7 @@
 
 const { supabase } = require('../middleware/validateDevice');
 const { resolveSettings } = require('./settings');
-const { kertasSesi, hargaSesiKertas } = require('./frame-categories');
+const { kertasSesi, hargaSesiKertas, hargaSetelahVoucher } = require('./frame-categories');
 const { STATUS_BELUM_LUNAS } = require('./pembayaran-logika');
 
 /**
@@ -73,14 +73,27 @@ async function sesuaikanHargaSesi(sesi, { frameId, paperType } = {}) {
     const settings = await resolveSettings(sesi.client_id, sesi.device_id);
     const harga = hargaSesiKertas(settings, info, kertas);
 
+    // Voucher potongan yang sudah dipakai di sesi ini tetap berlaku saat
+    // QRIS-nya dibuat: original_amount = harga penuh, amount = sisa tagihan.
+    let tagihan = harga;
+    if (sesi.voucher_id) {
+      const { data: voucher, error: vErr } = await supabase
+        .from('vouchers')
+        .select('discount_type, discount_value')
+        .eq('id', sesi.voucher_id)
+        .maybeSingle();
+      if (vErr) throw new Error(`Gagal membaca voucher: ${vErr.message}`);
+      if (voucher) tagihan = hargaSetelahVoucher(harga, voucher);
+    }
+
     const patch = {};
     if (fid && fid !== sesi.frame_id) {
       patch.frame_id = fid;
       patch.selected_frame_id = fid;
     }
     if ((sesi.paper_type ?? null) !== kertas) patch.paper_type = kertas;
-    if (Number(sesi.amount) !== harga || Number(sesi.original_amount) !== harga) {
-      patch.amount = harga;
+    if (Number(sesi.amount) !== tagihan || Number(sesi.original_amount) !== harga) {
+      patch.amount = tagihan;
       patch.original_amount = harga;
     }
     if (Object.keys(patch).length === 0) return sesi;
@@ -98,7 +111,7 @@ async function sesuaikanHargaSesi(sesi, { frameId, paperType } = {}) {
     if (!data) return sesi;
 
     if (patch.amount !== undefined) {
-      console.log(`[Harga] Sesi ${sesi.transaction_code}: ${sesi.amount} → ${harga}${kertas ? ` (${kertas})` : ''}`);
+      console.log(`[Harga] Sesi ${sesi.transaction_code}: ${sesi.amount} → ${tagihan}${kertas ? ` (${kertas})` : ''}`);
     }
     return { ...sesi, ...patch };
   } catch (e) {

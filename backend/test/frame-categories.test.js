@@ -1,8 +1,55 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  saringKategoriMati, hargaSesi, kategoriDenganHarga, kertasSesi, hargaSesiKertas,
+  saringKategoriMati, hargaSesi, kategoriDenganHarga, kertasSesi, hargaSesiKertas, hargaSetelahVoucher,
+  hasilVoucher,
 } = require('../src/utils/frame-categories');
+
+test('voucher cash: lunas senilai harga penuh (masuk pendapatan), diskon diabaikan', () => {
+  for (const v of [
+    { kind: 'cash', discount_type: 'full', discount_value: 100 },
+    { kind: 'cash', discount_type: 'fixed', discount_value: 10000 },
+  ]) {
+    assert.deepStrictEqual(hasilVoucher(20000, v),
+      { payment_status: 'paid', payment_method: 'cash', amount: 20000 });
+  }
+});
+
+test('voucher test / lama: gratis atau potongan, tidak dihitung pendapatan', () => {
+  assert.deepStrictEqual(hasilVoucher(20000, { kind: 'test', discount_type: 'full', discount_value: 100 }),
+    { payment_status: 'free', payment_method: 'voucher', amount: 0 });
+  assert.deepStrictEqual(hasilVoucher(30000, { kind: 'test', discount_type: 'fixed', discount_value: 10000 }),
+    { payment_status: 'pending', payment_method: 'voucher', amount: 20000 });
+  // Sebelum migrasi kolom kind belum ada: perilakunya tetap seperti dulu.
+  assert.deepStrictEqual(hasilVoucher(20000, { discount_type: 'full', discount_value: 100 }),
+    { payment_status: 'free', payment_method: 'voucher', amount: 0 });
+});
+
+// ── Voucher ──
+
+test('voucher full menggratiskan, potongan Rp/persen menyisakan tagihan', () => {
+  assert.strictEqual(hargaSetelahVoucher(30000, { discount_type: 'full', discount_value: 100 }), 0);
+  assert.strictEqual(hargaSetelahVoucher(30000, { discount_type: 'fixed', discount_value: 10000 }), 20000);
+  assert.strictEqual(hargaSetelahVoucher(30000, { discount_type: 'percent', discount_value: 25 }), 22500);
+});
+
+test('potongan melebihi harga berhenti di 0', () => {
+  assert.strictEqual(hargaSetelahVoucher(30000, { discount_type: 'fixed', discount_value: 50000 }), 0);
+  assert.strictEqual(hargaSetelahVoucher(30000, { discount_type: 'percent', discount_value: 150 }), 0);
+});
+
+// Voucher potongan dengan nilai rusak dulu bisa menghasilkan NaN; sekarang
+// tidak memotong apa pun, jadi tidak pernah diam-diam jadi gratis.
+test('nilai diskon kosong/rusak atau tipe asing: harga penuh', () => {
+  for (const v of [
+    { discount_type: 'fixed', discount_value: 0 },
+    { discount_type: 'fixed', discount_value: null },
+    { discount_type: 'percent', discount_value: 'abc' },
+    { discount_type: 'aneh', discount_value: 10000 },
+  ]) {
+    assert.strictEqual(hargaSetelahVoucher(30000, v), 30000);
+  }
+});
 
 const KATEGORI_AKTIF = [{ id: 'k-wisuda' }, { id: 'k-halloween' }];
 

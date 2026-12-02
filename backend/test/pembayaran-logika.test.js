@@ -255,3 +255,40 @@ test('klien tanpa kredensial DOKU: ditutup tanpa bertanya ke DOKU', async () => 
   assert.strictEqual(r.status, 'expired');
   assert.deepStrictEqual(w.ditanya, []);
 });
+
+test('nomor invoice SNAP memakai penanda -q dan waktu pembuatannya bisa dibaca kembali', () => {
+  const q = L.buatNomorInvoice('sesi-1789303442808', SEKARANG, 'snap');
+  const p = L.buatNomorInvoice('sesi-1789303442808', SEKARANG);
+  assert.match(q, /-q[0-9a-z]+$/);
+  assert.match(p, /-p[0-9a-z]+$/);
+  assert.equal(L.invoiceSnap(q), true);
+  assert.equal(L.invoiceSnap(p), false);
+  // Invoice app lama = transaction_code, tanpa penanda.
+  assert.equal(L.invoiceSnap('sesi-1789303442808'), false);
+  assert.equal(L.waktuInvoice(q), SEKARANG);
+  assert.equal(L.waktuInvoice('sesi-1789303442808'), null);
+  assert.throws(() => L.buatNomorInvoice('sesi-1', SEKARANG, 'lain'));
+});
+
+test('status SNAP: 00 lunas, 03 menunggu, 06 gagal, 404 tidak ada, lainnya tidak diketahui', () => {
+  const nomor = L.buatNomorInvoice('sesi-1', SEKARANG, 'snap');
+  const s = (http, st) => L.klasifikasiStatusSnap(http, { latestTransactionStatus: st }, nomor, SEKARANG + MENIT);
+  assert.equal(s(200, '00'), 'paid');
+  assert.equal(s(200, '03'), 'open');
+  assert.equal(s(200, '01'), 'open');
+  assert.equal(s(200, '06'), 'failed');
+  assert.equal(s(200, '05'), 'expired');
+  assert.equal(s(200, '07'), 'not_found');
+  assert.equal(s(404), 'not_found');
+  assert.equal(s(500), 'unknown');
+  assert.equal(s(200, undefined), 'unknown');
+});
+
+test('QR SNAP yang masih menunggu lewat masa berlakunya dianggap kedaluwarsa', () => {
+  const nomor = L.buatNomorInvoice('sesi-1', SEKARANG, 'snap');
+  const pada = (ms) => L.klasifikasiStatusSnap(200, { latestTransactionStatus: '03' }, nomor, SEKARANG + ms);
+  assert.equal(pada(L.QR_SNAP_BERLAKU_MS), 'open');
+  assert.equal(pada(L.QR_SNAP_KEDALUWARSA_MS + 1), 'expired');
+  // Yang sudah dibayar tetap lunas walau ditanya jauh sesudahnya.
+  assert.equal(L.klasifikasiStatusSnap(200, { latestTransactionStatus: '00' }, nomor, SEKARANG + 60 * MENIT), 'paid');
+});

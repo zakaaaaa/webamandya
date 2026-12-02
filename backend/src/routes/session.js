@@ -4,8 +4,9 @@ const { supabase, validateDevice } = require('../middleware/validateDevice');
 const { resolveSettings } = require('../utils/settings');
 const { KOLOM_SESI, rekonsiliasiSesi } = require('../utils/pembayaran');
 const { STATUS_BELUM_LUNAS } = require('../utils/pembayaran-logika');
-const { hargaSesi, kertasSesi, hargaSesiKertas } = require('../utils/frame-categories');
+const { hargaSesi, kertasSesi, hargaSesiKertas, hasilVoucher } = require('../utils/frame-categories');
 const { hargaKategoriFrame, sesuaikanHargaSesi } = require('../utils/harga-sesi');
+const { sendMessage, esc } = require('../utils/telegram');
 
 function metodeDiizinkan(settings) {
   return Array.isArray(settings.payment_methods_enabled)
@@ -49,12 +50,42 @@ async function periksaVoucher({ settings, client_id, code, original_amount }) {
     return gagal('Voucher sudah expired.', 'VOUCHER_EXPIRED');
   }
 
-  let final_amount = original_amount;
-  if (voucher.discount_type === 'full')    final_amount = 0;
-  if (voucher.discount_type === 'percent') final_amount = Math.round(original_amount * (1 - voucher.discount_value / 100));
-  if (voucher.discount_type === 'fixed')   final_amount = Math.max(0, original_amount - voucher.discount_value);
+  const hasil = hasilVoucher(original_amount, voucher);
+  return { voucher, hasil, final_amount: hasil.amount };
+}
 
-  return { voucher, final_amount };
+/**
+ * Harga dasar sesi sebelum voucher. Dipakai /start dan /offline-sync supaya
+ * keduanya menagih persis sama.
+ * @returns {Promise<{ gagal: object } | { original_amount: number, frameSah: string|null, kertas: string|null }>}
+ */
+async function hargaDasar({ settings, client_id, transaction_type, extra_print_count, frame_id, paper_type }) {
+  if (transaction_type === 'extra_print') {
+    if (!settings.extra_print_enabled) {
+      return { gagal: { success: false, message: 'Cetak tambahan tidak diaktifkan.', code: 'EXTRA_PRINT_DISABLED' } };
+    }
+    const qty = parseInt(extra_print_count, 10);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      return { gagal: { success: false, message: 'Jumlah cetak tambahan tidak valid.', code: 'INVALID_EXTRA_PRINT_COUNT' } };
+    }
+    return { original_amount: qty * Number(settings.extra_print_price ?? 0), frameSah: null, kertas: null };
+  }
+  // App baru mengirim frame yang diketuk pelanggan; harga kategorinya
+  // menimpa session_price. App lama tidak mengirimnya — harganya tetap
+  // disamakan nanti di attach-frame dan /payment/generate.
+  let info = { ada: false, harga: null };
+  try {
+    info = await hargaKategoriFrame(client_id, frame_id);
+  } catch (e) {
+    console.error('[Session] Harga frame gagal dibaca, pakai harga setelan:', e.message);
+  }
+  // Frame newspaper A4 menawarkan kertas bookpaper dengan harga sendiri.
+  const kertas = kertasSesi(paper_type, info.hargaBookpaper);
+  return {
+    original_amount: hargaSesiKertas(settings, info, kertas),
+    frameSah: info.ada ? frame_id : null,
+    kertas,
+  };
 }
 
 // Increment pemakaian voucher hanya setelah sesi benar-benar tersimpan.
@@ -97,49 +128,30 @@ router.post('/start', validateDevice, async (req, res) => {
     }
 
     // ── Hitung harga dasar dari setting ──
-    let original_amount;
-    let frameSah = null;
-    let kertas = null;
-    if (transaction_type === 'extra_print') {
-      if (!settings.extra_print_enabled) {
-        return res.status(400).json({ success: false, message: 'Cetak tambahan tidak diaktifkan.', code: 'EXTRA_PRINT_DISABLED' });
-      }
-      const qty = parseInt(extra_print_count, 10);
-      if (!Number.isInteger(qty) || qty <= 0) {
-        return res.status(400).json({ success: false, message: 'Jumlah cetak tambahan tidak valid.', code: 'INVALID_EXTRA_PRINT_COUNT' });
-      }
-      original_amount = qty * Number(settings.extra_print_price ?? 0);
-    } else {
-      // App baru mengirim frame yang diketuk pelanggan; harga kategorinya
-      // menimpa session_price. App lama tidak mengirimnya — harganya tetap
-      // disamakan nanti di attach-frame dan /payment/generate.
-      let info = { ada: false, harga: null };
-      try {
-        info = await hargaKategoriFrame(client_id, frame_id);
-      } catch (e) {
-        console.error('[Session] Harga frame gagal dibaca, pakai harga setelan:', e.message);
-      }
-      if (info.ada) frameSah = frame_id;
-      // Frame newspaper A4 menawarkan kertas bookpaper dengan harga sendiri.
-      kertas = kertasSesi(paper_type, info.hargaBookpaper);
-      original_amount = hargaSesiKertas(settings, info, kertas);
-    }
+    const dasar = await hargaDasar({ settings, client_id, transaction_type, extra_print_count, frame_id, paper_type });
+    if (dasar.gagal) return res.status(400).json(dasar.gagal);
+    const { original_amount, frameSah, kertas } = dasar;
 
     let final_amount = original_amount;
     let voucher_id = null;
     let voucher_row = null;
+    let metode = payment_method;
+    let status = payment_method === 'bypass' || final_amount <= 0 ? 'free' : 'pending';
 
     // ── Voucher ──
     if (payment_method === 'voucher') {
       const hasil = await periksaVoucher({ settings, client_id, code, original_amount });
       if (hasil.gagal) return res.status(400).json(hasil.gagal);
 
-      final_amount = hasil.final_amount;
+      // Voucher cash = lunas senilai harga penuh; voucher test = gratis/potongan.
+      final_amount = hasil.hasil.amount;
+      status = hasil.hasil.payment_status;
+      metode = hasil.hasil.payment_method;
       voucher_id = hasil.voucher.id;
       voucher_row = hasil.voucher;
     }
 
-    const isFree = payment_method === 'voucher' || payment_method === 'bypass' || final_amount <= 0;
+    const sudahLunas = status === 'paid' || status === 'free';
 
     const { data: session, error } = await supabase
       .from('sessions')
@@ -148,12 +160,12 @@ router.post('/start', validateDevice, async (req, res) => {
         device_id,
         client_id,
         voucher_id,
-        payment_method,
+        payment_method: metode,
         transaction_type,
         amount: final_amount,
         original_amount,
-        payment_status: isFree ? 'free' : 'pending',
-        paid_at: isFree ? new Date().toISOString() : null,
+        payment_status: status,
+        paid_at: sudahLunas ? new Date().toISOString() : null,
         ...(frameSah ? { frame_id: frameSah, selected_frame_id: frameSah, frame_locked_at: new Date().toISOString() } : {}),
         ...(kertas ? { paper_type: kertas } : {}),
       })
@@ -494,16 +506,23 @@ router.post('/redeem-voucher', validateDevice, async (req, res) => {
     const hasil = await periksaVoucher({ settings, client_id, code, original_amount });
     if (hasil.gagal) return res.status(400).json(hasil.gagal);
 
+    // Voucher cash: lunas senilai harga penuh (masuk pendapatan). Voucher
+    // test: hanya yang menghabiskan seluruh harga yang menggratiskan sesi;
+    // potongan disimpan di sesi dan sisanya dibayar lewat QRIS
+    // (/payment/generate menagih amount yang sudah dipotong).
+    const { payment_status: statusBaru, payment_method: metodeBaru } = hasil.hasil;
+    const lunas = statusBaru === 'paid' || statusBaru === 'free';
+
     // Bersyarat pada status lama: kalau polling/webhook keburu menandai lunas,
     // voucher tidak dipakai.
     const { data: diubah, error: uErr } = await supabase
       .from('sessions')
       .update({
-        payment_method: 'voucher',
+        payment_method: metodeBaru,
         voucher_id: hasil.voucher.id,
         amount: hasil.final_amount,
-        payment_status: 'free',
-        paid_at: new Date().toISOString(),
+        original_amount,
+        ...(lunas ? { payment_status: statusBaru, paid_at: new Date().toISOString() } : {}),
       })
       .eq('id', session.id)
       .in('payment_status', STATUS_BELUM_LUNAS)
@@ -520,19 +539,175 @@ router.post('/redeem-voucher', validateDevice, async (req, res) => {
       return tanpaVoucher(kini?.payment_status ?? session.payment_status);
     }
 
-    await catatPemakaianVoucher(hasil.voucher);
+    // Pelanggan yang membatalkan QRIS lalu memasukkan kode yang sama lagi
+    // tidak boleh menghabiskan kuota dua kali.
+    if (session.voucher_id !== hasil.voucher.id) {
+      await catatPemakaianVoucher(hasil.voucher);
+    }
 
     return res.status(200).json({
       success: true,
       session_id: session.id,
       amount: hasil.final_amount,
       original_amount,
-      payment_status: 'free',
+      payment_status: statusBaru,
       voucher_used: true,
     });
   } catch (e) {
     console.error('[Session] Redeem voucher error:', e);
     return res.status(500).json({ success: false, message: 'Server error.', code: 'SERVER_ERROR' });
+  }
+});
+
+// POST /api/photobooth/session/offline-sync  (build kios OFFLINE=true)
+//
+// Kios offline tidak membuat sesi di server. Tiap transaksi yang sudah dibayar
+// (QRIS statis dikonfirmasi operator, atau voucher) disimpan di laptop, lalu
+// dikirim ke sini begitu server bisa dihubungi — bisa berjam-jam kemudian.
+// Sesi dibuat dengan created_at/paid_at = waktu transaksi asli supaya
+// pendapatan masuk ke hari yang benar di dasbor. Idempoten per
+// transaction_code, jadi kios boleh mengirim ulang.
+//
+// body: transaction_code, occurred_at (ISO), transaction_type,
+//       extra_print_count, frame_id, paper_type,
+//       amount        — nominal yang ditagih kios (harga snapshot offline),
+//       voucher_code  — bila dibayar dengan voucher,
+//       voucher_kind  — jenis voucher menurut snapshot (cadangan bila kodenya
+//                       sudah dihapus dari dasbor).
+router.post('/offline-sync', validateDevice, async (req, res) => {
+  const {
+    transaction_code,
+    occurred_at,
+    transaction_type = 'session',
+    extra_print_count = 0,
+    frame_id,
+    paper_type,
+    amount,
+    voucher_code,
+    voucher_kind,
+  } = req.body;
+  const { id: device_id, client_id } = req.device;
+
+  if (!transaction_code || typeof transaction_code !== 'string') {
+    return res.status(400).json({ success: false, message: 'transaction_code wajib diisi.' });
+  }
+  const waktu = Date.parse(occurred_at);
+  const sekarang = Date.now();
+  if (Number.isNaN(waktu) || waktu > sekarang + 5 * 60 * 1000 || waktu < sekarang - 60 * 24 * 3600 * 1000) {
+    return res.status(400).json({ success: false, message: 'occurred_at tidak valid.' });
+  }
+  const pada = new Date(waktu).toISOString();
+
+  try {
+    const { data: ada, error: aErr } = await supabase
+      .from('sessions')
+      .select('id, device_id, payment_status')
+      .eq('transaction_code', transaction_code)
+      .maybeSingle();
+    if (aErr) throw new Error(aErr.message);
+    if (ada) {
+      if (ada.device_id !== device_id) {
+        return res.status(403).json({ success: false, message: 'Sesi milik perangkat lain.' });
+      }
+      return res.status(200).json({ success: true, status: ada.payment_status, sudah_ada: true });
+    }
+
+    const settings = await resolveSettings(client_id, device_id);
+    const dasar = await hargaDasar({ settings, client_id, transaction_type, extra_print_count, frame_id, paper_type });
+    if (dasar.gagal) return res.status(400).json(dasar.gagal);
+    const { original_amount, frameSah, kertas } = dasar;
+    const ditagihKios = Number(amount);
+
+    // Voucher: yang ada di dasbor diutamakan; kalau kodenya sudah dihapus,
+    // pakai jenis dari snapshot kios. Pemakaian offline dicatat walau voucher
+    // kini nonaktif/habis — operator memakainya dengan itikad baik saat itu.
+    let voucher = null;
+    let catatanVoucher = '';
+    if (voucher_code) {
+      const { data: v } = await supabase
+        .from('vouchers')
+        .select('*')
+        .eq('code', String(voucher_code).toUpperCase())
+        .eq('client_id', client_id)
+        .maybeSingle();
+      voucher = v || null;
+      if (!voucher) catatanVoucher = ' (kode tidak ada lagi di dasbor)';
+      else if (!voucher.is_active) catatanVoucher = ' (voucher kini nonaktif)';
+      else if (voucher.max_uses && voucher.used_count >= voucher.max_uses) catatanVoucher = ' (kuota voucher terlampaui)';
+    }
+
+    let status;
+    let metode;
+    let nominal;
+    if (voucher_code) {
+      const hasil = hasilVoucher(original_amount, voucher || { kind: voucher_kind === 'cash' ? 'cash' : 'test', discount_type: 'full' });
+      if (hasil.payment_status === 'pending') {
+        // Voucher potongan: sisanya dibayar lewat QRIS statis di kios.
+        status = 'paid';
+        metode = 'qris_manual';
+        nominal = ditagihKios > 0 ? ditagihKios : hasil.amount;
+      } else {
+        status = hasil.payment_status;
+        metode = hasil.payment_method;
+        nominal = hasil.payment_status === 'paid' && ditagihKios > 0 ? ditagihKios : hasil.amount;
+      }
+    } else {
+      status = 'paid';
+      metode = 'qris_manual';
+      nominal = ditagihKios > 0 ? ditagihKios : original_amount;
+    }
+
+    // Disisipkan 'pending' lalu diubah, supaya trigger token (AFTER UPDATE ke
+    // 'paid') berlaku sama seperti sesi online.
+    const { data: sesi, error: iErr } = await supabase
+      .from('sessions')
+      .insert({
+        transaction_code,
+        device_id,
+        client_id,
+        voucher_id: voucher?.id ?? null,
+        payment_method: metode,
+        transaction_type,
+        amount: nominal,
+        original_amount,
+        payment_status: status === 'free' ? 'free' : 'pending',
+        paid_at: status === 'free' ? pada : null,
+        created_at: pada,
+        ...(frameSah ? { frame_id: frameSah, selected_frame_id: frameSah, frame_locked_at: pada } : {}),
+        ...(kertas ? { paper_type: kertas } : {}),
+      })
+      .select('id')
+      .single();
+    if (iErr) {
+      if (iErr.code === '23505') {
+        return res.status(200).json({ success: true, sudah_ada: true });
+      }
+      throw new Error(iErr.message);
+    }
+    if (status === 'paid') {
+      const { error: uErr } = await supabase
+        .from('sessions')
+        .update({ payment_status: 'paid', paid_at: pada })
+        .eq('id', sesi.id)
+        .eq('payment_status', 'pending');
+      if (uErr) throw new Error(uErr.message);
+    }
+    if (voucher) await catatPemakaianVoucher(voucher);
+
+    const rp = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
+    sendMessage([
+      '<b>📴 Transaksi offline tersinkron</b>',
+      `Sesi <code>${esc(transaction_code)}</code> — ${esc(new Date(waktu).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }))} WIB`,
+      `Metode: <b>${esc(metode)}</b>${voucher_code ? ` (voucher <code>${esc(voucher_code)}</code>${esc(catatanVoucher)})` : ''}`,
+      `Nominal: <b>${esc(rp(status === 'free' ? 0 : nominal))}</b> · harga server ${esc(rp(original_amount))}`,
+      metode === 'qris_manual' ? 'Cocokkan dengan mutasi QRIS statis di dasbor DOKU.' : '',
+    ].filter(Boolean).join('\n'));
+
+    console.log('[Session] Offline-sync:', transaction_code, metode, status, nominal);
+    return res.status(201).json({ success: true, status, payment_method: metode });
+  } catch (e) {
+    console.error('[Session] Offline-sync error:', e);
+    return res.status(500).json({ success: false, message: 'Server error.' });
   }
 });
 

@@ -65,6 +65,21 @@ function hargaSesiKertas(settings, info, paperType) {
   return hargaSesi(settings, info?.harga);
 }
 
+// Harga yang masih harus dibayar setelah voucher ('full' | 'percent' | 'fixed').
+//
+// Hanya 'full' yang menggratiskan sesi. Voucher potongan Rp/persen menyisakan
+// tagihan yang tetap dibayar lewat QRIS — dulu semua voucher menandai sesi
+// gratis. Nilai diskon rusak tidak memberi potongan sama sekali.
+function hargaSetelahVoucher(harga, voucher) {
+  const n = Number(harga) || 0;
+  const nilai = Number(voucher?.discount_value);
+  if (voucher?.discount_type === 'full') return 0;
+  if (!Number.isFinite(nilai) || nilai <= 0) return n;
+  if (voucher?.discount_type === 'percent') return Math.max(0, Math.round(n * (1 - nilai / 100)));
+  if (voucher?.discount_type === 'fixed') return Math.max(0, n - nilai);
+  return n;
+}
+
 // Kategori untuk payload kios/HP: harga efektifnya sudah dihitung di sini,
 // supaya kedua layar tidak perlu tahu aturan jatuh ke harga setelan.
 function kategoriDenganHarga(categories, settings) {
@@ -75,4 +90,24 @@ function kategoriDenganHarga(categories, settings) {
   }));
 }
 
-module.exports = { saringKategoriMati, hargaSesi, kategoriDenganHarga, kertasSesi, hargaSesiKertas };
+// Akibat memakai voucher pada sesi seharga [harga] (vouchers.kind):
+//   'cash' — pelanggan membayar TUNAI penuh ke operator, lalu operator
+//            memasukkan kodenya di kios. Sesi LUNAS senilai harga penuh supaya
+//            masuk pendapatan dasbor; jenis diskonnya diabaikan.
+//   'test' (atau kosong, voucher lama) — gratis/potongan seperti biasa dan
+//            bagian yang digratiskan tidak dihitung sebagai pendapatan.
+function hasilVoucher(harga, voucher) {
+  const n = Number(harga) || 0;
+  if (voucher?.kind === 'cash') {
+    return { payment_status: 'paid', payment_method: 'cash', amount: n };
+  }
+  const sisa = hargaSetelahVoucher(n, voucher);
+  return sisa <= 0
+    ? { payment_status: 'free', payment_method: 'voucher', amount: 0 }
+    : { payment_status: 'pending', payment_method: 'voucher', amount: sisa };
+}
+
+module.exports = {
+  saringKategoriMati, hargaSesi, kategoriDenganHarga, kertasSesi, hargaSesiKertas, hargaSetelahVoucher,
+  hasilVoucher,
+};
