@@ -263,7 +263,7 @@ export default function DaftarTalent({ pelamar }: { pelamar: Pelamar[] }) {
             type="search"
             value={cari}
             onChange={(e) => setCari(e.target.value)}
-            placeholder="Cari nama, nomor, atau Instagram"
+            placeholder="Cari nama, nomor, IG"
             aria-label="Cari talent"
             autoComplete="off"
             autoCapitalize="off"
