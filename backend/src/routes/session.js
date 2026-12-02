@@ -3,7 +3,7 @@ const router = express.Router();
 const { supabase, validateDevice } = require('../middleware/validateDevice');
 const { resolveSettings } = require('../utils/settings');
 const { KOLOM_SESI, rekonsiliasiSesi } = require('../utils/pembayaran');
-const { STATUS_BELUM_LUNAS } = require('../utils/pembayaran-logika');
+const { STATUS_BELUM_LUNAS, metodeManual } = require('../utils/pembayaran-logika');
 const { hargaSesi, kertasSesi, hargaSesiKertas, hasilVoucher } = require('../utils/frame-categories');
 const { hargaKategoriFrame, sesuaikanHargaSesi } = require('../utils/harga-sesi');
 const { sendMessage, esc } = require('../utils/telegram');
@@ -562,7 +562,7 @@ router.post('/redeem-voucher', validateDevice, async (req, res) => {
 // POST /api/photobooth/session/offline-sync  (build kios OFFLINE=true)
 //
 // Kios offline tidak membuat sesi di server. Tiap transaksi yang sudah dibayar
-// (QRIS statis dikonfirmasi operator, atau voucher) disimpan di laptop, lalu
+// (QRIS statis/tunai dikonfirmasi operator, atau voucher) disimpan di laptop, lalu
 // dikirim ke sini begitu server bisa dihubungi — bisa berjam-jam kemudian.
 // Sesi dibuat dengan created_at/paid_at = waktu transaksi asli supaya
 // pendapatan masuk ke hari yang benar di dasbor. Idempoten per
@@ -573,7 +573,10 @@ router.post('/redeem-voucher', validateDevice, async (req, res) => {
 //       amount        — nominal yang ditagih kios (harga snapshot offline),
 //       voucher_code  — bila dibayar dengan voucher,
 //       voucher_kind  — jenis voucher menurut snapshot (cadangan bila kodenya
-//                       sudah dihapus dari dasbor).
+//                       sudah dihapus dari dasbor),
+//       payment_method — 'cash' bila kiosk varian struk: struk dicetak dan
+//                       pelanggan membayar tunai ke operator. Hanya berlaku
+//                       tanpa voucher; nilai lain/kosong = QRIS statis.
 router.post('/offline-sync', validateDevice, async (req, res) => {
   const {
     transaction_code,
@@ -585,6 +588,7 @@ router.post('/offline-sync', validateDevice, async (req, res) => {
     amount,
     voucher_code,
     voucher_kind,
+    payment_method,
   } = req.body;
   const { id: device_id, client_id } = req.device;
 
@@ -652,8 +656,10 @@ router.post('/offline-sync', validateDevice, async (req, res) => {
         nominal = hasil.payment_status === 'paid' && ditagihKios > 0 ? ditagihKios : hasil.amount;
       }
     } else {
+      // Tanpa voucher: QRIS statis, atau tunai bila kiosk varian struk
+      // mengirim payment_method 'cash'.
       status = 'paid';
-      metode = 'qris_manual';
+      metode = metodeManual(payment_method);
       nominal = ditagihKios > 0 ? ditagihKios : original_amount;
     }
 

@@ -81,6 +81,17 @@ test('sesi basi dihitung dari updated_at', () => {
   assert.strictEqual(L.sesiBasi(null, SEKARANG), false);
 });
 
+test("bayar manual: hanya 'cash' persis yang dicatat tunai, selain itu QRIS statis", () => {
+  // Kiosk varian struk: struk dicetak, pelanggan bayar tunai ke operator.
+  assert.strictEqual(L.metodeManual('cash'), 'cash');
+  // Kiosk lama tidak mengirim method sama sekali — perilakunya tidak berubah.
+  assert.strictEqual(L.metodeManual(undefined), 'qris_manual');
+  // Kiriman kiosk tidak pernah diteruskan mentah ke kolom payment_method.
+  for (const v of [null, '', 'qris_manual', 'qris', 'CASH', ' cash', 'tunai', 'free', 'bypass', 'voucher', 1, true, ['cash'], { toString: () => 'cash' }]) {
+    assert.strictEqual(L.metodeManual(v), 'qris_manual');
+  }
+});
+
 // ── Rekonsiliasi ──
 
 test('sesi frame yang ditinggal tanpa pernah bayar: ditutup expired', async () => {

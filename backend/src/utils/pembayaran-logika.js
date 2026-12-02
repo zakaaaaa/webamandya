@@ -137,6 +137,15 @@ function sesiBasi(updatedAt, nowMs = Date.now()) {
   return nowMs - t > SESI_BASI_MS;
 }
 
+// Metode sesi untuk pembayaran yang dikonfirmasi operator di kiosk, tanpa
+// bukti dari DOKU. Kiosk varian struk (struk dicetak, pelanggan membayar
+// TUNAI ke operator) mengirim 'cash'; kiosk lama tidak mengirim apa pun dan
+// tetap tercatat QRIS statis. Hanya nilai persis 'cash' yang diakui — kiriman
+// kiosk tidak pernah ditulis mentah ke kolom payment_method.
+function metodeManual(dikirim) {
+  return dikirim === 'cash' ? 'cash' : 'qris_manual';
+}
+
 /**
  * Rakit fungsi rekonsiliasi dari operasi penyimpanan + DOKU yang disuntikkan.
  *
@@ -249,5 +258,6 @@ module.exports = {
   statusInvoiceBaru,
   putuskanStatusSesi,
   sesiBasi,
+  metodeManual,
   buatRekonsiliasi,
 };

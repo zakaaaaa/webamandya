@@ -13,7 +13,7 @@ const {
   simpanStatusInvoice,
   bukaKembaliSesi,
 } = require('../utils/pembayaran');
-const { sesiBasi } = require('../utils/pembayaran-logika');
+const { sesiBasi, metodeManual } = require('../utils/pembayaran-logika');
 const { sesuaikanHargaSesi } = require('../utils/harga-sesi');
 const snap = require('../utils/doku-snap');
 
@@ -254,8 +254,14 @@ router.post('/check-status', async (req, res) => {
 //
 // Tidak ada bukti dari DOKU (QRIS statis tidak punya nomor invoice), maka
 // setiap catatan dikirim ke Telegram untuk dicocokkan dengan mutasi DOKU.
+//
+// Kiosk varian struk memakai endpoint yang sama dengan body method: 'cash':
+// struk dicetak di printer thermal, pelanggan membayar TUNAI ke operator, lalu
+// operator menekan "Sudah Dibayar". Sesinya dicatat payment_method 'cash' dan
+// pesan Telegram-nya tidak menyebut DOKU. Kiosk lama tidak mengirim method →
+// tetap 'qris_manual' persis seperti sebelumnya.
 router.post('/manual', validateDevice, async (req, res) => {
-  const { session_uuid, amount, confirmed_at } = req.body;
+  const { session_uuid, amount, confirmed_at, method } = req.body;
   if (!session_uuid) {
     return res.status(400).json({ success: false, message: 'session_uuid wajib diisi.' });
   }
@@ -277,9 +283,11 @@ router.post('/manual', validateDevice, async (req, res) => {
     const paidAt = Number.isNaN(waktu) || waktu > Date.now() + 5 * 60 * 1000
       ? new Date().toISOString()
       : new Date(waktu).toISOString();
+    const metode = metodeManual(method);
+    const tunai = metode === 'cash';
     const { data, error } = await supabase
       .from('sessions')
-      .update({ payment_status: 'paid', payment_method: 'qris_manual', paid_at: paidAt })
+      .update({ payment_status: 'paid', payment_method: metode, paid_at: paidAt })
       .eq('id', session.id)
       .in('payment_status', ['pending', 'expired', 'failed'])
       .select('payment_status')
@@ -287,13 +295,15 @@ router.post('/manual', validateDevice, async (req, res) => {
     if (error) throw new Error(`Gagal menandai sesi: ${error.message}`);
 
     const nominal = Number(amount) || Number(session.amount) || 0;
-    console.log('[Payment] Bayar manual dicatat:', session_uuid, nominal, paidAt);
+    console.log(tunai ? '[Payment] Bayar tunai dicatat:' : '[Payment] Bayar manual dicatat:', session_uuid, nominal, paidAt);
     sendMessage([
-      '<b>🧾 Pembayaran QRIS manual</b>',
+      tunai ? '<b>💵 Pembayaran tunai (struk)</b>' : '<b>🧾 Pembayaran QRIS manual</b>',
       `Sesi <code>${esc(session_uuid)}</code>`,
       `Nominal: <b>Rp${esc(nominal.toLocaleString('id-ID'))}</b> (harga sesi Rp${esc(Number(session.amount || 0).toLocaleString('id-ID'))})`,
       `Dikonfirmasi operator: ${esc(new Date(paidAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }))} WIB`,
-      'Cocokkan dengan mutasi QRIS statis di dasbor DOKU.',
+      tunai
+        ? 'Struk dicetak di kiosk, pelanggan membayar tunai ke operator. Cocokkan dengan uang tunai yang diterima.'
+        : 'Cocokkan dengan mutasi QRIS statis di dasbor DOKU.',
     ].join('\n'));
 
     return res.status(200).json({ success: true, status: data?.payment_status || 'paid' });
