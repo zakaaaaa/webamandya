@@ -56,6 +56,52 @@ test('nomor invoice yang melebihi batas ditolak, bukan dipotong diam-diam', () =
   assert.throws(() => L.buatNomorInvoice('', SEKARANG));
 });
 
+// ── Sesi baru: build biasa vs build EVENT (tanpa pembayaran) ──
+
+test('sesi baru build biasa: menunggu pembayaran seharga frame-nya', () => {
+  assert.deepStrictEqual(
+    L.awalSesi({ payment_method: 'qris', original_amount: 30000 }),
+    { metode: 'qris', status: 'pending', amount: 30000 },
+  );
+  // Voucher diperiksa sesudahnya di /start; titik awalnya tetap 'pending'.
+  assert.deepStrictEqual(
+    L.awalSesi({ payment_method: 'voucher', original_amount: 35000 }),
+    { metode: 'voucher', status: 'pending', amount: 35000 },
+  );
+});
+
+test('sesi baru yang memang gratis (bypass / harga 0) tetap seperti dulu', () => {
+  assert.deepStrictEqual(
+    L.awalSesi({ payment_method: 'bypass', original_amount: 30000 }),
+    { metode: 'bypass', status: 'free', amount: 30000 },
+  );
+  assert.deepStrictEqual(
+    L.awalSesi({ payment_method: 'qris', original_amount: 0 }),
+    { metode: 'qris', status: 'free', amount: 0 },
+  );
+});
+
+test('sesi build EVENT: gratis sejak dibuat, tagihan 0, metode bypass', () => {
+  // Kios event tetap mengirim payment_method 'qris' (demi server lama).
+  assert.deepStrictEqual(
+    L.awalSesi({ payment_method: 'qris', original_amount: 30000, event: true }),
+    { metode: 'bypass', status: 'free', amount: 0 },
+  );
+  // 'free' bukan status belum-lunas: /abandon dan penyapu tidak menutupnya
+  // jadi 'expired', dan harga sesinya tidak dihitung ulang.
+  assert.ok(!L.STATUS_BELUM_LUNAS.includes('free'));
+});
+
+test('tanda event hanya diakui sebagai boolean true pada sesi foto', () => {
+  assert.strictEqual(L.sesiEvent(true, 'session'), true);
+  // Kiriman lain tidak pernah menggratiskan sesi.
+  for (const palsu of ['true', 1, 'ya', {}, [], null, undefined, false]) {
+    assert.strictEqual(L.sesiEvent(palsu, 'session'), false, JSON.stringify(palsu));
+  }
+  // Cetak tambahan tidak ikut gratis lewat tanda ini.
+  assert.strictEqual(L.sesiEvent(true, 'extra_print'), false);
+});
+
 // ── Klasifikasi jawaban DOKU ──
 
 test('klasifikasi jawaban status DOKU', () => {

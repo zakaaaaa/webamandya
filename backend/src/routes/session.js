@@ -3,7 +3,7 @@ const router = express.Router();
 const { supabase, validateDevice } = require('../middleware/validateDevice');
 const { resolveSettings } = require('../utils/settings');
 const { KOLOM_SESI, rekonsiliasiSesi } = require('../utils/pembayaran');
-const { STATUS_BELUM_LUNAS, metodeManual } = require('../utils/pembayaran-logika');
+const { STATUS_BELUM_LUNAS, metodeManual, sesiEvent, awalSesi } = require('../utils/pembayaran-logika');
 const { hargaSesi, kertasSesi, hargaSesiKertas, hasilVoucher } = require('../utils/frame-categories');
 const { hargaKategoriFrame, sesuaikanHargaSesi } = require('../utils/harga-sesi');
 const { sendMessage, esc } = require('../utils/telegram');
@@ -111,6 +111,8 @@ router.post('/start', validateDevice, async (req, res) => {
     paper_type,
   } = req.body;
   const { id: device_id, client_id } = req.device;
+  // Kios build EVENT (acara, tanpa pembayaran) — lihat awalSesi().
+  const event = sesiEvent(req.body.event, transaction_type);
 
   if (!transaction_code) {
     return res.status(400).json({ success: false, message: 'transaction_code wajib diisi.', code: 'MISSING_TRANSACTION_CODE' });
@@ -119,7 +121,9 @@ router.post('/start', validateDevice, async (req, res) => {
   try {
     const settings = await resolveSettings(client_id, device_id);
 
-    if (!metodeDiizinkan(settings).includes(payment_method)) {
+    // Sesi event tidak memakai metode pembayaran apa pun, jadi daftar metode
+    // unit tidak boleh menolaknya (kios tetap mengirim 'qris' demi server lama).
+    if (!event && !metodeDiizinkan(settings).includes(payment_method)) {
       return res.status(400).json({
         success: false,
         message: 'Metode pembayaran tidak diaktifkan untuk unit ini.',
@@ -132,14 +136,15 @@ router.post('/start', validateDevice, async (req, res) => {
     if (dasar.gagal) return res.status(400).json(dasar.gagal);
     const { original_amount, frameSah, kertas } = dasar;
 
-    let final_amount = original_amount;
+    const awal = awalSesi({ payment_method, original_amount, event });
+    let final_amount = awal.amount;
     let voucher_id = null;
     let voucher_row = null;
-    let metode = payment_method;
-    let status = payment_method === 'bypass' || final_amount <= 0 ? 'free' : 'pending';
+    let metode = awal.metode;
+    let status = awal.status;
 
-    // ── Voucher ──
-    if (payment_method === 'voucher') {
+    // ── Voucher ── (sesi event sudah gratis: voucher tidak ikut terpakai)
+    if (!event && payment_method === 'voucher') {
       const hasil = await periksaVoucher({ settings, client_id, code, original_amount });
       if (hasil.gagal) return res.status(400).json(hasil.gagal);
 

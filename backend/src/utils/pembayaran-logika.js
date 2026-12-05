@@ -146,6 +146,32 @@ function metodeManual(dikirim) {
   return dikirim === 'cash' ? 'cash' : 'qris_manual';
 }
 
+// Kios build EVENT (acara, tanpa pembayaran) menandai sesi fotonya sendiri
+// dengan `event: true` di /session/start. Hanya boolean true yang diakui, dan
+// hanya untuk sesi foto: cetak tambahan build EVENT tidak pernah dikirim ke
+// server, jadi 'extra_print' bertanda event tetap ditagih seperti biasa.
+function sesiEvent(dikirim, transactionType) {
+  return dikirim === true && transactionType === 'session';
+}
+
+/**
+ * Metode, status, dan tagihan sebuah sesi BARU, sebelum voucher diperiksa.
+ *
+ * Sesi event dicatat gratis sejak dibuat: tidak menunggu pembayaran, tidak
+ * ditutup 'expired' oleh /abandon atau penyapu saat pelanggan pergi, dan tidak
+ * masuk omzet. Metodenya 'bypass' — satu-satunya nilai "tanpa bayar" yang
+ * diizinkan kolom payment_method dan sudah dikenal dasbor. original_amount
+ * (harga normalnya) tidak diubah di sini, supaya nilai sesi yang digratiskan
+ * tetap terbaca.
+ *
+ * @returns {{ metode: string, status: 'free'|'pending', amount: number }}
+ */
+function awalSesi({ payment_method, original_amount, event = false }) {
+  if (event) return { metode: 'bypass', status: 'free', amount: 0 };
+  const gratis = payment_method === 'bypass' || original_amount <= 0;
+  return { metode: payment_method, status: gratis ? 'free' : 'pending', amount: original_amount };
+}
+
 /**
  * Rakit fungsi rekonsiliasi dari operasi penyimpanan + DOKU yang disuntikkan.
  *
@@ -259,5 +285,7 @@ module.exports = {
   putuskanStatusSesi,
   sesiBasi,
   metodeManual,
+  sesiEvent,
+  awalSesi,
   buatRekonsiliasi,
 };
