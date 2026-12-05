@@ -63,6 +63,30 @@ test('laporan sisa menua seiring waktu, tidak membeku', () => {
   assert.strictEqual(sisaSesiBerjalan(state), 150);
 });
 
+// Kios tetap melapor sisa 0 selama pengunjung masih mencetak setelah timernya
+// habis. Angka 0 itu bukan "tidak ada laporan".
+test('timer habis tapi orangnya masih di booth: estimasi tidak melonjak satu sesi', () => {
+  const state = { walkin_ahead: 0, sesi_sisa_detik: 0, sesi_sisa_at: sekarang() };
+  const papan = [tiket('t3', 'serving'), tiket('t4', 'waiting'), tiket('t5', 'waiting')];
+  assert.strictEqual(hitungEta(state, papan, 't4', DURASI), 0);
+  assert.strictEqual(hitungEta(state, papan, 't5', DURASI), 300);
+});
+
+test('timer orang barisan fisik habis: dia tetap tidak dihitung dua kali', () => {
+  const state = { walkin_ahead: 2, sesi_sisa_detik: 0, sesi_sisa_at: sekarang() };
+  const papan = [tiket('t3', 'waiting')];
+  // sisa 0 + satu orang barisan fisik lagi
+  assert.strictEqual(hitungEta(state, papan, 't3', DURASI), 300);
+});
+
+test('laporan sisa yang menua sampai nol tetap dianggap sesi berjalan', () => {
+  // Dilaporkan 5 dtk, 20 dtk lalu: sisanya 0, tapi laporannya masih segar.
+  const state = { walkin_ahead: 0, sesi_sisa_detik: 5, sesi_sisa_at: new Date(Date.now() - 20_000).toISOString() };
+  const papan = [tiket('t3', 'serving'), tiket('t4', 'waiting')];
+  assert.strictEqual(sisaSesiBerjalan(state), 0);
+  assert.strictEqual(hitungEta(state, papan, 't4', DURASI), 0);
+});
+
 test('booth kosong: pendatang baru tidak menunggu apa pun', () => {
   const state = { walkin_ahead: 0, sesi_sisa_detik: null, sesi_sisa_at: null };
   assert.strictEqual(etaDetik(state, [], 0, DURASI), 0);

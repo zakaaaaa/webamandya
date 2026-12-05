@@ -5,6 +5,7 @@ const { kirimPush, pushAktif, kunciPublik } = require('../utils/webpush');
 const { resolveSettings } = require('../utils/settings');
 const { hitungPosisi, sisaSesiBerjalan, etaDetik, hitungEta } = require('../utils/queue-eta');
 const { saringKategoriMati, kategoriDenganHarga, hargaSesi } = require('../utils/frame-categories');
+const { terisi, buatPembatas, buatPengingatLaporan } = require('../utils/queue-logika');
 
 // Antrean pelanggan photobooth.
 //
@@ -70,6 +71,54 @@ async function tutupTiketBasi(deviceId) {
     // Pembersihan tidak boleh menggagalkan pembacaan antrean.
     console.error('[Queue] tutupTiketBasi error:', e);
   }
+}
+
+// Mode 'closing' berakhir sendiri begitu tidak ada lagi yang ditunggu. Jalur
+// biasanya ada di panggilBerikutnya, tapi tiket yang kedaluwarsa saat hari
+// berganti (tutupTiketBasi) tidak lewat sana. Tanpa ini, booth yang ditutup
+// dengan sisa tiket semalam terbangun esok paginya masih 'closing': kios
+// hanya menerima kode, padahal tidak ada satu pun kode yang masih berlaku,
+// dan tombol MULAI tidak pernah muncul sampai seseorang membuka dasbor.
+//
+// Dipanggil dari jalur baca yang sudah memegang papan, sama malasnya dengan
+// tutupTiketBasi. `state` ikut diubah supaya jawaban permintaan ini sudah
+// memuat mode yang baru.
+async function tuntaskanClosing(state, papan) {
+  if (state.mode !== 'closing' || papan.length > 0 || (state.walkin_ahead || 0) > 0) return;
+  try {
+    if (!(await papanPastiKosong(state.device_id))) return;
+    // Bersyarat pada keadaan yang baru saja dibaca: kalau operator keburu
+    // membuka antrean lagi atau menambah barisan fisik, pembaruan ini tidak
+    // mengenai baris mana pun.
+    const { error } = await supabase
+      .from('device_queue_state')
+      .update({ mode: 'off', updated_at: new Date().toISOString() })
+      .eq('device_id', state.device_id)
+      .eq('mode', 'closing')
+      .eq('walkin_ahead', 0);
+    if (!error) state.mode = 'off';
+  } catch (e) {
+    console.error('[Queue] tuntaskanClosing error:', e);
+  }
+}
+
+// ambilPapan mengembalikan papan kosong JUGA saat query-nya gagal (gangguan
+// sesaat ke database). Untuk tampilan itu tidak apa-apa — polling berikutnya
+// membetulkannya. Tapi mematikan antrean adalah TULISAN yang menetap: kalau
+// diputuskan dari pembacaan yang gagal, pemegang nomor yang tersisa mendapati
+// kios tidak lagi menerima kodenya. Jalur baca di-poll ribuan kali selama
+// antrean menutup, jadi satu kegagalan sesaat saja sudah cukup.
+//
+// true hanya kalau database benar-benar menjawab "tidak ada tiket hidup".
+async function papanPastiKosong(deviceId) {
+  const { data, error } = await supabase
+    .from('queue_tickets')
+    .select('id')
+    .eq('device_id', deviceId)
+    .eq('queue_date', tanggalJakarta())
+    .in('status', AKTIF)
+    .limit(1);
+  return !error && Array.isArray(data) && data.length === 0;
 }
 
 // Semua tiket hidup hari ini, terurut. Papan antrean, posisi, dan estimasi
@@ -146,55 +195,84 @@ async function sinkronSiapSiap(state, papan, durasi) {
   }
 }
 
+// Posisi bisa membaik tanpa ada panggilan baru: barisan fisik maju satu, atau
+// penunggu di depan mundur/dilewati selagi booth masih terisi. Kabar
+// "bersiap" harus terkirim saat itu juga — kalau menunggu panggilan
+// berikutnya, orang terdepan di belakang barisan fisik tidak pernah
+// menerimanya: dia langsung dipanggil tanpa sempat berjalan balik.
+async function kabariYangMendekat(state, papan) {
+  const adaCalon = papan.some((t) => t.status === 'waiting' && !t.notified_soon_at && t.push_subscription);
+  if (!adaCalon) return;
+  await sinkronSiapSiap(state, papan, await durasiSesiDetik(state));
+}
+
 // Naikkan penunggu terdepan menjadi 'called'. Dipakai oleh kiosk saat sesi
 // selesai dan oleh operator saat melewati orang yang tidak muncul.
 async function panggilBerikutnya(state) {
-  const papan = await ambilPapan(state.device_id);
+  // Papan bisa berubah di antara pembacaan dan pembaruan: penunggu terdepan
+  // mundur, dilewati operator, atau keburu mengetik kodenya. Karena itu
+  // pembaruannya bersyarat "masih waiting"; kalau kalah cepat, papan dibaca
+  // ulang. Tanpa syarat itu tiket yang baru saja batal hidup lagi sebagai
+  // 'called' dan dua nomor terpanggil sekaligus.
+  for (let coba = 0; coba < 3; coba++) {
+    const papan = await ambilPapan(state.device_id);
 
-  // Hanya satu orang boleh berstatus dipanggil/dilayani pada satu waktu —
-  // memanggil dua orang sekaligus membuat keduanya datang bersamaan dan
-  // urutan antreannya jadi perdebatan di depan booth.
-  if (papan.some((t) => t.status === 'called' || t.status === 'serving')) {
-    return { dipanggil: null, alasan: 'MASIH_ADA_YANG_AKTIF' };
-  }
-
-  // Orang yang sudah berdiri antre sebelum mode antrean dinyalakan tidak
-  // punya tiket, tapi gilirannya jelas lebih dulu. Selama barisan itu belum
-  // habis, pemegang tiket tidak boleh dipanggil — memanggil mereka lebih dulu
-  // adalah persis perselisihan yang seluruh fitur antrean ini hindari.
-  if ((state.walkin_ahead || 0) > 0) {
-    return { dipanggil: null, alasan: 'BARISAN_FISIK_BELUM_HABIS' };
-  }
-
-  const berikut = papan.find((t) => t.status === 'waiting');
-  if (!berikut) {
-    // Antrean habis: mode 'closing' berarti operator sudah menutup pendaftaran
-    // dan tinggal menunggu sisa tiket bersih — sekarang saatnya benar-benar mati.
-    if (state.mode === 'closing') {
-      await supabase
-        .from('device_queue_state')
-        .update({ mode: 'off', updated_at: new Date().toISOString() })
-        .eq('device_id', state.device_id);
+    // Hanya satu orang boleh berstatus dipanggil/dilayani pada satu waktu —
+    // memanggil dua orang sekaligus membuat keduanya datang bersamaan dan
+    // urutan antreannya jadi perdebatan di depan booth.
+    if (papan.some((t) => t.status === 'called' || t.status === 'serving')) {
+      await kabariYangMendekat(state, papan);
+      return { dipanggil: null, alasan: 'MASIH_ADA_YANG_AKTIF' };
     }
-    return { dipanggil: null, alasan: 'ANTREAN_KOSONG' };
+
+    // Orang yang sudah berdiri antre sebelum mode antrean dinyalakan tidak
+    // punya tiket, tapi gilirannya jelas lebih dulu. Selama barisan itu belum
+    // habis, pemegang tiket tidak boleh dipanggil — memanggil mereka lebih dulu
+    // adalah persis perselisihan yang seluruh fitur antrean ini hindari.
+    if ((state.walkin_ahead || 0) > 0) {
+      await kabariYangMendekat(state, papan);
+      return { dipanggil: null, alasan: 'BARISAN_FISIK_BELUM_HABIS' };
+    }
+
+    const berikut = papan.find((t) => t.status === 'waiting');
+    if (!berikut) {
+      // Antrean habis: mode 'closing' berarti operator sudah menutup pendaftaran
+      // dan tinggal menunggu sisa tiket bersih — sekarang saatnya benar-benar mati.
+      // "Habis" dipastikan dulu ke database (lihat papanPastiKosong), dan
+      // pembaruannya hanya mengenai baris yang memang masih 'closing'.
+      if (state.mode === 'closing' && await papanPastiKosong(state.device_id)) {
+        await supabase
+          .from('device_queue_state')
+          .update({ mode: 'off', updated_at: new Date().toISOString() })
+          .eq('device_id', state.device_id)
+          .eq('mode', 'closing');
+      }
+      return { dipanggil: null, alasan: 'ANTREAN_KOSONG' };
+    }
+
+    const { data: naik } = await supabase
+      .from('queue_tickets')
+      .update({ status: 'called', called_at: new Date().toISOString() })
+      .eq('id', berikut.id)
+      .eq('status', 'waiting')
+      .select('id')
+      .maybeSingle();
+    if (!naik) continue;
+
+    await pushKeTiket(berikut, {
+      judul: `Giliranmu sekarang — nomor ${berikut.ticket_no}`,
+      isi: `Datang ke booth dan masukkan kode ${berikut.claim_code}.`,
+      nomor: berikut.ticket_no,
+      kode: berikut.claim_code,
+    });
+
+    const durasi = await durasiSesiDetik(state);
+    await sinkronSiapSiap(state, await ambilPapan(state.device_id), durasi);
+
+    return { dipanggil: { ...berikut, status: 'called' }, alasan: null };
   }
 
-  await supabase
-    .from('queue_tickets')
-    .update({ status: 'called', called_at: new Date().toISOString() })
-    .eq('id', berikut.id);
-
-  await pushKeTiket(berikut, {
-    judul: `Giliranmu sekarang — nomor ${berikut.ticket_no}`,
-    isi: `Datang ke booth dan masukkan kode ${berikut.claim_code}.`,
-    nomor: berikut.ticket_no,
-    kode: berikut.claim_code,
-  });
-
-  const durasi = await durasiSesiDetik(state);
-  await sinkronSiapSiap(state, await ambilPapan(state.device_id), durasi);
-
-  return { dipanggil: berikut, alasan: null };
+  return { dipanggil: null, alasan: 'PAPAN_BERUBAH' };
 }
 
 // PostgREST mengembalikan fungsi bertipe komposit sebagai objek tunggal, tapi
@@ -243,6 +321,7 @@ router.post('/kiosk/state', validateDevice, async (req, res) => {
 
     await tutupTiketBasi(state.device_id);
     const papan = await ambilPapan(state.device_id);
+    await tuntaskanClosing(state, papan);
     const dipanggil = papan.find((t) => t.status === 'called') || null;
     const dilayani  = papan.find((t) => t.status === 'serving') || null;
 
@@ -290,14 +369,27 @@ router.post('/kiosk/claim', validateDevice, async (req, res) => {
     if (!tiket) {
       return res.status(404).json({ success: false, message: 'Kode tidak ditemukan atau sudah dipakai.', code: 'TICKET_NOT_FOUND' });
     }
-    if (tiket.status === 'serving') {
-      return res.status(409).json({ success: false, message: 'Kode ini sedang dipakai.', code: 'TICKET_IN_USE' });
-    }
+    // Tiket yang sudah 'serving' diterima lagi, bukan ditolak. Query di atas
+    // terikat device_id, jadi yang mengetik ulang pasti berdiri di kios yang
+    // sama — dan kios itu hanya menampilkan kolom kode di layar awal, artinya
+    // sesinya hilang (aplikasi tertutup atau komputer restart di tengah sesi).
+    // Menolaknya mengunci pemegang nomor di luar dan menahan seluruh antrean
+    // sampai operator melewatinya; menerimanya melanjutkan giliran yang sama.
+    if (tiket.status !== 'serving') {
+      const { data: diklaim } = await supabase
+        .from('queue_tickets')
+        .update({ status: 'serving', served_at: new Date().toISOString() })
+        .eq('id', tiket.id)
+        .in('status', ['waiting', 'called'])
+        .select('id')
+        .maybeSingle();
 
-    await supabase
-      .from('queue_tickets')
-      .update({ status: 'serving', served_at: new Date().toISOString() })
-      .eq('id', tiket.id);
+      // Keburu dibatalkan pemiliknya atau dilewati operator di sela pembacaan
+      // dan pembaruan: tiket itu tidak boleh hidup lagi sebagai 'serving'.
+      if (!diklaim) {
+        return res.status(404).json({ success: false, message: 'Kode tidak ditemukan atau sudah dipakai.', code: 'TICKET_NOT_FOUND' });
+      }
+    }
 
     const sesi = tiket.sessions || null;
     return res.json({
@@ -329,6 +421,11 @@ router.post('/kiosk/precall', validateDevice, async (req, res) => {
     const state = await ambilStateByDevice(req.device.id);
     if (!state || state.mode === 'off') return res.json({ success: true, dikabari: null });
 
+    // Barisan fisik masih ada: yang masuk booth sesudah sesi ini adalah
+    // mereka, bukan pemegang nomor terdepan. Menyuruhnya mendekat sekarang
+    // membuat dia berdiri menunggu di belakang orang-orang tanpa nomor.
+    if ((state.walkin_ahead || 0) > 0) return res.json({ success: true, dikabari: null });
+
     const papan = await ambilPapan(state.device_id);
     const berikut = papan.find((t) => t.status === 'waiting');
     if (!berikut || berikut.notified_turn_at) return res.json({ success: true, dikabari: null });
@@ -356,59 +453,96 @@ router.post('/kiosk/precall', validateDevice, async (req, res) => {
 // tapi antrean tidak boleh berhenti hanya karena dia sedang membantu
 // pengunjung lain; tugas operator adalah menangani pengecualian (melewati
 // yang tidak muncul), bukan menjadi roda penggerak tiap giliran.
+//
+// Kios mengirim ulang laporan yang tidak terjawab (wifi venue putus sesaat),
+// jadi dua hal harus dijaga di sini:
+//   - laporan yang sama bisa tiba DUA KALI  -> dikenali lewat session_uuid;
+//   - laporan bisa tiba TERLAMBAT, saat orang berikutnya sudah mengklaim
+//     nomornya -> laporan bertanda `tanpa_tiket` tidak pernah menutup tiket.
+const laporanSelesai = buatPengingatLaporan();
+
 router.post('/kiosk/done', validateDevice, async (req, res) => {
   const { ticket_id, session_uuid } = req.body;
+
+  // Kios versi baru menandai sesi yang memang tidak memakai tiket. Kios lama
+  // tidak pernah mengirim tanda ini (dan selalu menyertakan ticket_id), jadi
+  // perilakunya untuk mereka tidak berubah.
+  const tanpaTiket = req.body.tanpa_tiket === true && !ticket_id;
+  const duplikat = laporanSelesai.sudah(req.device.id, session_uuid);
+  let diterapkan = false;
 
   try {
     const state = await ambilStateByDevice(req.device.id);
     if (!state) return res.json({ success: true, ditutup: null, dipanggil: null });
 
-    let query = supabase
-      .from('queue_tickets')
-      .select('id')
-      .eq('device_id', req.device.id)
-      .eq('status', 'serving');
+    let tiket = null;
 
-    if (ticket_id) query = query.eq('id', ticket_id);
+    if (!duplikat) {
+      laporanSelesai.catat(req.device.id, session_uuid);
 
-    const { data: tiket } = await query.order('ticket_no', { ascending: true }).limit(1).maybeSingle();
-
-    if (tiket) {
-      const patch = { status: 'done', closed_at: new Date().toISOString() };
-
-      // Ikat sesi ke tiket kalau kiosk baru tahu transaction_code-nya di akhir
-      // (jalur pembayaran di kiosk, bukan dari HP).
-      if (session_uuid) {
-        const { data: sesi } = await supabase
-          .from('sessions')
+      if (!tanpaTiket) {
+        let query = supabase
+          .from('queue_tickets')
           .select('id')
-          .eq('transaction_code', session_uuid)
           .eq('device_id', req.device.id)
-          .maybeSingle();
-        if (sesi) patch.session_id = sesi.id;
+          .eq('status', 'serving');
+
+        if (ticket_id) query = query.eq('id', ticket_id);
+
+        ({ data: tiket } = await query.order('ticket_no', { ascending: true }).limit(1).maybeSingle());
       }
 
-      await supabase.from('queue_tickets').update(patch).eq('id', tiket.id);
-    }
+      if (tiket) {
+        const patch = { status: 'done', closed_at: new Date().toISOString() };
 
-    // Sesi yang selesai TANPA tiket berarti yang baru saja berfoto adalah
-    // orang dari barisan fisik. Inilah satu-satunya titik yang tahu barisan
-    // itu maju satu langkah — mereka tidak punya baris tiket yang statusnya
-    // bisa berubah. Laporan sisa waktu ikut dikosongkan supaya estimasi tidak
-    // menahan angka sesi yang sudah berakhir.
-    const patchState = {
-      sesi_sisa_detik: null,
-      sesi_sisa_at: null,
-      updated_at: new Date().toISOString(),
-    };
-    if (!tiket && (state.walkin_ahead || 0) > 0) {
-      state.walkin_ahead = state.walkin_ahead - 1;
-      patchState.walkin_ahead = state.walkin_ahead;
+        // Ikat sesi ke tiket kalau kiosk baru tahu transaction_code-nya di akhir
+        // (jalur pembayaran di kiosk, bukan dari HP).
+        if (session_uuid) {
+          const { data: sesi } = await supabase
+            .from('sessions')
+            .select('id')
+            .eq('transaction_code', session_uuid)
+            .eq('device_id', req.device.id)
+            .maybeSingle();
+          if (sesi) patch.session_id = sesi.id;
+        }
+
+        // Gagal menutup tiket = antrean tertahan di tiket ini. Lebih baik
+        // menjawab galat supaya kios mengirim ulang daripada berpura-pura beres.
+        const { error } = await supabase.from('queue_tickets').update(patch).eq('id', tiket.id);
+        if (error) throw error;
+      }
+
+      // Sesi yang selesai TANPA tiket berarti yang baru saja berfoto adalah
+      // orang dari barisan fisik. Inilah satu-satunya titik yang tahu barisan
+      // itu maju satu langkah — mereka tidak punya baris tiket yang statusnya
+      // bisa berubah. Laporan sisa waktu ikut dikosongkan supaya estimasi tidak
+      // menahan angka sesi yang sudah berakhir.
+      //
+      // "Tanpa tiket" dibaca dari laporannya, bukan dari "tiketnya tidak
+      // ketemu": laporan ber-ticket_id yang tiketnya sudah ditutup (dilewati
+      // operator di tengah sesi) tetap sesi pemegang nomor, bukan barisan fisik.
+      const patchState = {
+        sesi_sisa_detik: null,
+        sesi_sisa_at: null,
+        updated_at: new Date().toISOString(),
+      };
+      const barisanMaju = !ticket_id && !tiket && (state.walkin_ahead || 0) > 0;
+      if (barisanMaju) patchState.walkin_ahead = state.walkin_ahead - 1;
+
+      const { error: gagalState } = await supabase
+        .from('device_queue_state')
+        .update(patchState)
+        .eq('device_id', state.device_id);
+      // Hitungan yang gagal tersimpan tidak boleh dianggap sudah turun: kios
+      // akan mengirim ulang laporannya.
+      if (gagalState && barisanMaju) throw gagalState;
+
+      // `state` dipakai lagi di bawah untuk estimasi di notifikasi; tanpa ini
+      // sisa timer sesi yang BARU SAJA selesai masih ikut terjumlah.
+      Object.assign(state, patchState);
+      diterapkan = true;
     }
-    await supabase
-      .from('device_queue_state')
-      .update(patchState)
-      .eq('device_id', state.device_id);
 
     const { dipanggil } = await panggilBerikutnya(state);
     return res.json({
@@ -416,8 +550,11 @@ router.post('/kiosk/done', validateDevice, async (req, res) => {
       ditutup: tiket?.id || null,
       dipanggil: dipanggil ? ringkasTiket(dipanggil) : null,
       walkin_ahead: state.walkin_ahead || 0,
+      ...(duplikat ? { duplikat: true } : {}),
     });
   } catch (e) {
+    // Belum sempat diterapkan: kiriman ulangnya harus diproses penuh.
+    if (!duplikat && !diterapkan) laporanSelesai.lupakan(req.device.id, session_uuid);
     console.error('[Queue] kiosk/done error:', e);
     return res.status(500).json({ success: false, message: 'Server error.' });
   }
@@ -472,6 +609,7 @@ router.get('/:slug/op/board', bukaState, async (req, res) => {
   try {
     await tutupTiketBasi(req.state.device_id);
     const papan = await ambilPapan(req.state.device_id);
+    await tuntaskanClosing(req.state, papan);
     const durasi = await durasiSesiDetik(req.state);
     const didepan = Math.max(0, req.state.walkin_ahead || 0)
       + papan.filter((t) => t.status === 'called' || t.status === 'serving').length;
@@ -580,17 +718,10 @@ router.post('/:slug/op/settings', bukaState, async (req, res) => {
 
   await supabase.from('device_queue_state').update(patch).eq('device_id', req.state.device_id);
 
-  // Operator baru saja mengoreksi barisan fisik menjadi nol saat booth
-  // menganggur: tidak ada sesi yang akan selesai untuk memicu panggilan, jadi
-  // pemegang nomor pertama harus dipanggil dari sini.
-  if (patch.walkin_ahead === 0) {
-    await panggilBerikutnya({ ...req.state, walkin_ahead: 0 });
-  }
-
-  // Kebalikannya: menaikkan hitungan berarti operator menyatakan ada orang
-  // yang gilirannya lebih dulu daripada pemegang nomor yang barusan
-  // dipanggil. Panggilan itu harus ditarik kembali — membiarkannya berarti
-  // dua orang berdiri di depan booth sama-sama merasa sedang dipanggil.
+  // Menaikkan hitungan berarti operator menyatakan ada orang yang gilirannya
+  // lebih dulu daripada pemegang nomor yang barusan dipanggil. Panggilan itu
+  // harus ditarik kembali — membiarkannya berarti dua orang berdiri di depan
+  // booth sama-sama merasa sedang dipanggil.
   //
   // Hanya yang berstatus 'called'. Yang sudah 'serving' sedang berfoto dan
   // tidak boleh diusik apa pun alasannya.
@@ -600,6 +731,16 @@ router.post('/:slug/op/settings', bukaState, async (req, res) => {
       .update({ status: 'waiting', called_at: null })
       .eq('device_id', req.state.device_id)
       .eq('status', 'called');
+  }
+
+  // Hitungan barisan fisik berubah: evaluasi ulang giliran.
+  //   - jadi nol saat booth menganggur -> tidak ada sesi yang akan selesai
+  //     untuk memicu panggilan, jadi pemegang nomor pertama dipanggil dari sini;
+  //   - berkurang tapi belum nol -> tidak ada yang dipanggil, tapi penunggu
+  //     yang kini masuk ambang "bersiap" dikabari (tombol minus operator
+  //     adalah satu-satunya cara barisan itu maju di kios versi lama).
+  if (patch.walkin_ahead !== undefined) {
+    await panggilBerikutnya({ ...req.state, ...patch });
   }
 
   res.json({ success: true, ...patch });
@@ -628,7 +769,26 @@ router.post('/:slug/op/issue', bukaState, async (req, res) => {
       p_source: 'operator',
     });
     if (error) throw error;
-    res.status(201).json({ success: true, tiket: ringkasTiket(satuBaris(data)) });
+
+    // Sama seperti tiket QR pertama hari itu: kalau booth sedang menganggur,
+    // tidak akan ada sesi selesai yang memicu panggilan, jadi nomor ini
+    // dipanggil dari sini. panggilBerikutnya menolak sendiri kalau booth sibuk
+    // atau barisan fisik belum habis.
+    //
+    // Nomornya SUDAH terbit di titik ini. Kalau pemanggilan gagal, operator
+    // tetap harus menerima nomornya — jawaban "gagal" membuatnya menerbitkan
+    // nomor kedua untuk orang yang sama.
+    const tiket = satuBaris(data);
+    let dipanggil = null;
+    try {
+      ({ dipanggil } = await panggilBerikutnya(req.state));
+    } catch (e) {
+      console.error('[Queue] op/issue panggil error:', e);
+    }
+    res.status(201).json({
+      success: true,
+      tiket: ringkasTiket(dipanggil?.id === tiket.id ? dipanggil : tiket),
+    });
   } catch (e) {
     console.error('[Queue] op/issue error:', e);
     res.status(500).json({ success: false, message: e.message || 'Gagal menerbitkan tiket.' });
@@ -669,10 +829,13 @@ router.post('/:slug/op/t/:ticketId/skip', bukaState, async (req, res) => {
 // PENGUNJUNG — publik, dibuka dari QR di standee
 // ============================================================
 
-// Pembatas kasar per IP. Cukup untuk mencegah satu orang memborong nomor;
-// bukan pertahanan serius, dan memang tidak perlu — operator berdiri di sana
-// dan tiket tanpa orangnya akan dilewati dalam hitungan detik.
-const jejakIp = new Map();
+// Pembatas kasar per IP. Bukan pertahanan serius, dan memang tidak perlu —
+// operator berdiri di sana dan tiket tanpa orangnya akan dilewati dalam
+// hitungan detik. Batasnya longgar dan hanya menghitung nomor yang benar-benar
+// terbit: di acara, semua tamu memakai wifi venue (satu IP publik) — batas
+// lama 5 nomor per 10 menit menolak tamu keenam begitu antrean dibuka.
+// Rinciannya di utils/queue-logika.js.
+const pembatasAmbil = buatPembatas();
 
 // Backend berjalan di belakang nginx, jadi req.ip selalu 127.0.0.1 dan
 // pembatas ini akan memblokir SEMUA orang setelah 5 tiket kalau dipakai
@@ -685,16 +848,6 @@ function alamatAsal(req) {
   return req.ip || req.socket?.remoteAddress || 'x';
 }
 
-function bolehAmbil(ip) {
-  const sekarang = Date.now();
-  const jendela = 10 * 60 * 1000;
-  const cap = jejakIp.get(ip)?.filter((t) => sekarang - t < jendela) || [];
-  if (cap.length >= 5) return false;
-  cap.push(sekarang);
-  jejakIp.set(ip, cap);
-  return true;
-}
-
 // GET /api/queue/:slug — keadaan booth untuk halaman pengunjung.
 router.get('/:slug', async (req, res) => {
   try {
@@ -703,6 +856,7 @@ router.get('/:slug', async (req, res) => {
 
     await tutupTiketBasi(state.device_id);
     const papan = await ambilPapan(state.device_id);
+    await tuntaskanClosing(state, papan);
     const durasi = await durasiSesiDetik(state);
     const menunggu = papan.filter((t) => t.status === 'waiting').length;
 
@@ -713,7 +867,11 @@ router.get('/:slug', async (req, res) => {
       // tetap memindainya saat booth sepi. Halaman harus menjawab jujur
       // "langsung datang saja", bukan menampilkan galat atau memberi nomor palsu.
       mode: state.mode,
-      menerima_tiket: state.mode === 'on' && menunggu < state.max_queue_length,
+      // Hitungannya harus sama dengan yang dipakai queue_take_ticket saat
+      // benar-benar menerbitkan nomor (waiting + called). Kalau hanya
+      // 'waiting', halaman menawarkan tombol "ambil nomor" yang lalu ditolak
+      // "antrean penuh" setiap kali ada satu orang yang sedang dipanggil.
+      menerima_tiket: state.mode === 'on' && terisi(papan) < state.max_queue_length,
       menunggu,
       estimasi_per_sesi: durasi,
       // Estimasi untuk orang yang BELUM bertiket: seolah dia mengambil nomor
@@ -767,7 +925,8 @@ router.get('/:slug/frames', async (req, res) => {
 
 // POST /api/queue/:slug/join
 router.post('/:slug/join', async (req, res) => {
-  if (!bolehAmbil(alamatAsal(req))) {
+  const asal = alamatAsal(req);
+  if (!pembatasAmbil.boleh(asal)) {
     return res.status(429).json({ success: false, message: 'Terlalu sering mengambil nomor. Coba sebentar lagi.', code: 'RATE_LIMITED' });
   }
 
@@ -809,6 +968,9 @@ router.post('/:slug/join', async (req, res) => {
     }
 
     const tiket = satuBaris(data);
+    // Yang dihitung pembatas hanya nomor yang benar-benar terbit — salah ketik
+    // nomor HP atau antrean penuh tidak menghabiskan jatah.
+    pembatasAmbil.catat(asal);
     const state = await ambilState(req.params.slug);
 
     // Booth yang sedang menganggur saat tiket ini masuk tidak akan pernah

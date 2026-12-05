@@ -20,6 +20,9 @@ import { Check, Copy, ExternalLink, Loader2, Users } from 'lucide-react'
 // harus ikut ditegakkan di sini, bukan diasumsikan.
 // ============================================================
 
+// Sama dengan panel operator (antri/[slug]/operator/OperatorPanel.tsx).
+const API = process.env.NEXT_PUBLIC_API_URL || 'https://api.pabrikenangan.my.id'
+
 export type QueueStateRow = {
   device_id: string
   queue_slug: string
@@ -98,22 +101,59 @@ export default function QueuePanel({
 
       // Orang yang sudah berdiri antre sebelum antrean dinyalakan tidak akan
       // pernah memindai QR, jadi tidak punya baris di queue_tickets. Inilah
-      // satu-satunya momen sistem bisa mengetahui mereka ada. Saat dimatikan
-      // hitungannya dinolkan — kalau tidak, angkanya menghantui acara
-      // berikutnya berhari-hari kemudian.
-      const walkin_ahead = diminta === 'on' ? walkin : 0
+      // satu-satunya momen sistem bisa mengetahui mereka ada. Saat antrean
+      // benar-benar mati hitungannya dinolkan — kalau tidak, angkanya
+      // menghantui acara berikutnya berhari-hari kemudian.
+      //
+      // Saat hanya turun ke 'closing' hitungannya TIDAK DITULIS sama sekali
+      // (sama dengan POST /op/mode di backend): orang-orang itu masih berdiri
+      // di depan booth. Menolkannya menghapus tombol MULAI mereka di kios dan
+      // membuat pemegang nomor dipanggil mendahului mereka. Menulis ulang
+      // angka yang dipegang halaman ini juga salah: angka itu basi begitu
+      // operator mengoreksinya dari panelnya atau kios melaporkan sesi selesai,
+      // dan angka basi yang ditulis balik menghidupkan lagi barisan yang
+      // sudah habis — pemegang nomor tidak pernah dipanggil.
+      const patch: { mode: QueueStateRow['mode']; updated_at: string; walkin_ahead?: number } = {
+        mode,
+        updated_at: new Date().toISOString(),
+      }
+      if (mode === 'on') patch.walkin_ahead = walkin
+      if (mode === 'off') patch.walkin_ahead = 0
 
       const { error } = await supabase
         .from('device_queue_state')
-        .update({ mode, walkin_ahead, updated_at: new Date().toISOString() })
+        .update(patch)
         .eq('device_id', row.device_id)
 
       if (error) {
         setNote((n) => ({ ...n, [row.device_id]: 'Gagal menyimpan. Coba lagi.' }))
         return
       }
+
+      // Untuk 'closing', tampilkan hitungan yang sebenarnya ada di server.
+      // Gagal membaca tidak menggagalkan sakelar; angka lama dipakai dulu.
+      let walkin_ahead = patch.walkin_ahead ?? row.walkin_ahead
+      if (patch.walkin_ahead === undefined) {
+        const { data: kini } = await supabase
+          .from('device_queue_state')
+          .select('walkin_ahead')
+          .eq('device_id', row.device_id)
+          .maybeSingle()
+        if (kini && typeof kini.walkin_ahead === 'number') walkin_ahead = kini.walkin_ahead
+      }
+
       setRows((prev) => prev.map((r) => (r.device_id === row.device_id ? { ...r, mode, walkin_ahead } : r)))
       setMenyalakan(null)
+
+      // Dasbor menulis langsung ke tabel, jadi tidak ada yang memicu panggilan
+      // seperti di POST /op/mode. Booth yang sedang menganggur saat itu tidak
+      // akan memanggil nomor terdepan tanpa dorongan ini — tidak ada sesi yang
+      // selesai untuk memicunya. Server menolak sendiri kalau booth sibuk atau
+      // barisan fisik belum habis, dan kegagalannya tidak menggagalkan sakelar:
+      // operator masih punya tombol "Panggil nomor" di panelnya.
+      if (mode !== 'off') {
+        fetch(`${API}/api/queue/${row.queue_slug}/op/call-next`, { method: 'POST' }).catch(() => {})
+      }
     } finally {
       setLoading(null)
     }

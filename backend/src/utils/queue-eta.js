@@ -33,10 +33,25 @@ function hitungPosisi(papan, ticketId, walkin = 0) {
 // aplikasi kiosk mati di tengah sesi, estimasi yang kehilangan komponen sisa
 // jauh lebih baik daripada estimasi yang membeku di angka lama dan tidak
 // pernah bergerak lagi selama acara.
-function sisaSesiBerjalan(state) {
-  if (state?.sesi_sisa_detik == null || !state?.sesi_sisa_at) return 0;
+function umurLaporan(state) {
+  if (state?.sesi_sisa_detik == null || !state?.sesi_sisa_at) return null;
   const umur = (Date.now() - new Date(state.sesi_sisa_at)) / 1000;
-  if (!Number.isFinite(umur) || umur < 0 || umur > HEARTBEAT_BASI) return 0;
+  if (!Number.isFinite(umur) || umur < 0 || umur > HEARTBEAT_BASI) return null;
+  return umur;
+}
+
+// Ada sesi yang sedang berjalan menurut kios? Dijawab dari ADANYA laporan
+// segar, bukan dari sisa > 0: kios tetap melapor sisa 0 saat timernya habis
+// tapi orangnya masih mencetak. Kalau angka 0 itu dibaca sebagai "tidak ada
+// laporan", estimasi semua orang di belakangnya melonjak satu sesi penuh
+// persis di detik-detik terakhir.
+function adaSesiBerjalan(state) {
+  return umurLaporan(state) != null;
+}
+
+function sisaSesiBerjalan(state) {
+  const umur = umurLaporan(state);
+  if (umur == null) return 0;
   return Math.max(0, Math.round(state.sesi_sisa_detik - umur));
 }
 
@@ -53,15 +68,16 @@ function sisaSesiBerjalan(state) {
 // satu dikurangi supaya tidak dihitung dua kali.
 function etaDetik(state, papan, menungguDidepan, durasi) {
   const sisa = sisaSesiBerjalan(state);
+  const berjalan = adaSesiBerjalan(state);
   const adaTiketDilayani = papan.some((t) => t.status === 'serving');
   const walkin = Math.max(0, state?.walkin_ahead || 0);
 
-  const walkinPenuh = sisa > 0 && !adaTiketDilayani ? Math.max(0, walkin - 1) : walkin;
+  const walkinPenuh = berjalan && !adaTiketDilayani ? Math.max(0, walkin - 1) : walkin;
 
   // Tiket 'serving' tanpa laporan sisa berarti aplikasi kiosk sedang tidak
   // mengabari; hitung dia satu sesi penuh daripada menganggap booth kosong.
   const tiketPenuh = papan.filter((t) => t.status === 'called').length
-    + (adaTiketDilayani && sisa === 0 ? 1 : 0)
+    + (adaTiketDilayani && !berjalan ? 1 : 0)
     + menungguDidepan;
 
   return Math.max(0, Math.round(sisa + (walkinPenuh + tiketPenuh) * durasi));
