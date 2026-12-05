@@ -48,6 +48,9 @@ type Papan = {
   walkin_ahead: number
   sisa_sesi_berjalan: number
   push_aktif: boolean
+  // false = kios booth ini memakai tombol MULAI, bukan kode 4 angka. Tidak
+  // ada di backend lama; tanpa bidang ini kode tetap ditampilkan.
+  pakai_kode?: boolean
   tiket: TiketOp[]
 }
 
@@ -73,15 +76,22 @@ function lamaMenunggu(sejak: string) {
 }
 
 // Nomor sudah disimpan server dalam bentuk 62xxxxxxxxx, jadi wa.me bisa
-// dipakai apa adanya tanpa menebak format. Pesannya menyertakan kode 4 angka:
-// kalau notifikasi HP tidak sampai, chat inilah satu-satunya cara pengunjung
-// tahu kodenya tanpa bolak-balik ke booth.
-function tautanWa(t: TiketOp) {
+// dipakai apa adanya tanpa menebak format. Di booth yang kiosnya masih
+// meminta kode, pesannya menyertakan kode 4 angka: kalau notifikasi HP tidak
+// sampai, chat inilah satu-satunya cara pengunjung tahu kodenya tanpa
+// bolak-balik ke booth. Di booth tanpa kode, yang disebut tombol MULAI.
+//
+// Sejak pengambilan nomor tidak lagi meminta nomor HP, tombol WhatsApp hanya
+// muncul untuk nomor manual yang HP-nya diisi operator sendiri.
+function tautanWa(t: TiketOp, pakaiKode: boolean) {
   const sapaan = t.nama ? `Halo ${t.nama}` : 'Halo'
-  const pesan =
-    `${sapaan}, giliranmu sudah tiba di Pabrik Kenangan. ` +
-    `Nomor antrean ${t.nomor}, kode ${t.kode}. ` +
-    `Silakan menuju booth dan masukkan kodenya di layar ya.`
+  const pesan = pakaiKode
+    ? `${sapaan}, giliranmu sudah tiba di Pabrik Kenangan. ` +
+      `Nomor antrean ${t.nomor}, kode ${t.kode}. ` +
+      `Silakan menuju booth dan masukkan kodenya di layar ya.`
+    : `${sapaan}, giliranmu sudah tiba di Pabrik Kenangan. ` +
+      `Nomor antrean ${t.nomor}. ` +
+      `Silakan menuju booth dan tekan MULAI di layarnya ya.`
   return `https://wa.me/${t.telepon}?text=${encodeURIComponent(pesan)}`
 }
 
@@ -169,6 +179,7 @@ export default function OperatorPanel({ slug }: { slug: string }) {
   const menunggu = papan.tiket.filter((t) => t.status === 'waiting')
   const berjalan = papan.tiket.find((t) => t.status === 'called' || t.status === 'serving')
   const walkin = papan.walkin_ahead || 0
+  const pakaiKode = papan.pakai_kode !== false
 
   return (
     <div style={{ minHeight: '100dvh', background: C.ground, color: C.teks, fontFamily: "'Poppins',sans-serif" }}>
@@ -252,21 +263,25 @@ export default function OperatorPanel({ slug }: { slug: string }) {
                 {berjalan.nomor}
               </span>
               {/* Nama yang menyusut dan terpotong. Kode TIDAK boleh ikut
-                  menyusut: itu yang dibacakan operator ke pengunjung. */}
+                  menyusut: itu yang dibacakan operator ke pengunjung. Di
+                  booth tanpa kode tidak ada yang perlu dibacakan, jadi
+                  kodenya tidak ditampilkan sama sekali. */}
               <span style={{
                 fontSize: 15, opacity: .92, flex: 1, minWidth: 0,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>
                 {berjalan.nama || 'Tanpa nama'}
               </span>
-              <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: '.12em', flexShrink: 0 }}>
-                {berjalan.kode}
-              </span>
+              {pakaiKode && (
+                <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: '.12em', flexShrink: 0 }}>
+                  {berjalan.kode}
+                </span>
+              )}
             </div>
             {berjalan.status === 'called' && (
               <div style={{ display: 'flex', gap: 8 }}>
                 {berjalan.telepon && (
-                  <a href={tautanWa(berjalan)} target="_blank" rel="noopener noreferrer" className="o-btn"
+                  <a href={tautanWa(berjalan, pakaiKode)} target="_blank" rel="noopener noreferrer" className="o-btn"
                     style={{
                       flex: 1, background: 'rgba(255,255,255,.18)', color: '#fff', textDecoration: 'none',
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -298,7 +313,7 @@ export default function OperatorPanel({ slug }: { slug: string }) {
 
         {menunggu.length === 0 ? (
           <p style={{ fontSize: 13.5, color: C.teks3, padding: '20px 0 24px', lineHeight: 1.6 }}>
-            Belum ada yang mengantre. Nomor baru muncul di sini begitu ada yang memindai QR di standee.
+            Belum ada yang mengantre. Nomor baru muncul di sini begitu ada yang memindai QR di layar antrean.
           </p>
         ) : (
           <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 20px' }}>
@@ -320,7 +335,7 @@ export default function OperatorPanel({ slug }: { slug: string }) {
                   </p>
                 </div>
                 {t.telepon && (
-                  <a href={tautanWa(t)} target="_blank" rel="noopener noreferrer"
+                  <a href={tautanWa(t, pakaiKode)} target="_blank" rel="noopener noreferrer"
                     className="o-icon" aria-label={`WhatsApp ${t.nama || 'pengunjung'}`}>
                     <MessageCircle size={16} strokeWidth={1.8} />
                   </a>
@@ -353,8 +368,9 @@ export default function OperatorPanel({ slug }: { slug: string }) {
               </button>
             </div>
             <p style={{ fontSize: 12.5, color: C.teks2, marginBottom: 14, lineHeight: 1.5 }}>
-              Untuk pengunjung yang tidak bisa memindai QR. Nomor HP-nya yang
-              dipakai tombol WhatsApp saat gilirannya tiba.
+              Untuk pengunjung yang tidak bisa memindai QR. Nama dan nomor HP
+              boleh dikosongkan; kalau HP-nya diisi, tombol WhatsApp muncul
+              untuk nomor ini.
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
               <div style={{ display: 'grid', gap: 6 }}>

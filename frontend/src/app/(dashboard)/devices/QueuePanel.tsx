@@ -178,8 +178,9 @@ export default function QueuePanel({
         <h2 style={{ fontSize: 16, fontWeight: 700, color: C.text }}>Antrean pelanggan</h2>
       </div>
       <p style={{ fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginBottom: 20, maxWidth: '62ch' }}>
-        Nyalakan hanya saat booth ramai. Selama mati, pengunjung yang memindai QR diminta
-        langsung datang, dan kios menampilkan tombol mulai seperti biasa.
+        Selama menyala, semua pengunjung mengambil nomor lewat QR di layar antrean (iPad di booth)
+        dan kios hanya memulai sesi untuk nomor yang dipanggil. Selama mati, pengunjung yang
+        memindai QR diminta langsung datang, dan kios menampilkan tombol mulai seperti biasa.
       </p>
 
       <div style={{ display: 'grid', gap: 14 }}>
@@ -188,6 +189,9 @@ export default function QueuePanel({
           const hidup = row.mode !== 'off'
           const urlAntri = `https://www.pabrikenangan.my.id/antri/${row.queue_slug}`
           const urlOperator = `${urlAntri}/operator`
+          // Layar iPad di booth: QR untuk mengambil nomor + nomor yang sedang
+          // dilayani. Dibuka di iPad-nya sendiri, jadi cukup disalin dari sini.
+          const urlLayar = `${urlAntri}/layar`
 
           return (
             <div key={d.id} style={{ border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0 }}>
@@ -303,7 +307,8 @@ export default function QueuePanel({
 
               <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.line}`, display: 'grid', gap: 10, minWidth: 0 }}>
                 {[
-                  { label: 'QR standee', nilai: urlAntri, kunci: `${d.id}-a` },
+                  { label: 'Layar antrean', nilai: urlLayar, kunci: `${d.id}-l` },
+                  { label: 'Halaman QR', nilai: urlAntri, kunci: `${d.id}-a` },
                   { label: 'Panel operator', nilai: urlOperator, kunci: `${d.id}-o` },
                 ].map((baris) => (
                   <div key={baris.kunci} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>

@@ -3,22 +3,30 @@ const router  = express.Router();
 const { supabase, validateDevice } = require('../middleware/validateDevice');
 const { kirimPush, pushAktif, kunciPublik } = require('../utils/webpush');
 const { resolveSettings } = require('../utils/settings');
-const { hitungPosisi, sisaSesiBerjalan, etaDetik, hitungEta } = require('../utils/queue-eta');
+const {
+  hitungPosisi, adaSesiBerjalan, sisaSesiBerjalan, berdetak, etaDetik, hitungEta,
+} = require('../utils/queue-eta');
 const { saringKategoriMati, kategoriDenganHarga, hargaSesi } = require('../utils/frame-categories');
-const { terisi, buatPembatas, buatPengingatLaporan } = require('../utils/queue-logika');
+const { terisi, buatPembatas, buatPengingatLaporan, buatIngatanKios } = require('../utils/queue-logika');
 
 // Antrean pelanggan photobooth.
 //
-// Tiga pemakai, satu sumber kebenaran di server:
-//   - halaman pengunjung  : publik, dibuka dari QR di standee (slug pendek)
+// Empat pemakai, satu sumber kebenaran di server:
+//   - halaman pengunjung  : publik, dibuka dari QR (slug pendek)
+//   - layar antrean       : publik, iPad di booth yang menampilkan QR itu dan
+//                           nomor yang sedang dilayani; hanya membaca
 //   - panel operator      : publik tanpa kredensial, dibuka dari dashboard
-//   - aplikasi kiosk      : validateDevice (hwid), hanya membaca & mengklaim
+//   - aplikasi kiosk      : validateDevice (hwid), membaca & memulai giliran
 //
 // Kiosk sengaja dibuat sebagai PEMBACA, bukan pemilik antrean. Kalau aplikasi
 // kiosk crash di tengah acara, antrean tetap hidup dan operator tetap bisa
 // memanggil orang dari HP-nya.
 
 const AKTIF = ['waiting', 'called', 'serving'];
+
+// Versi aplikasi kios tiap booth (pakai kode atau tombol MULAI, gratis atau
+// berbayar) — lihat buatIngatanKios.
+const ingatanKios = buatIngatanKios();
 
 
 // ============================================================
@@ -259,11 +267,16 @@ async function panggilBerikutnya(state) {
       .maybeSingle();
     if (!naik) continue;
 
+    // Kios tanpa kode menampilkan tombol MULAI untuk nomor ini; menyebut kode
+    // di notifikasinya membuat orang mencari kolom isian yang tidak ada.
+    const tanpaKode = ingatanKios.tanpaKode(state.device_id);
     await pushKeTiket(berikut, {
       judul: `Giliranmu sekarang — nomor ${berikut.ticket_no}`,
-      isi: `Datang ke booth dan masukkan kode ${berikut.claim_code}.`,
+      isi: tanpaKode
+        ? 'Datang ke booth dan tekan MULAI di layarnya.'
+        : `Datang ke booth dan masukkan kode ${berikut.claim_code}.`,
       nomor: berikut.ticket_no,
-      kode: berikut.claim_code,
+      ...(tanpaKode ? {} : { kode: berikut.claim_code }),
     });
 
     const durasi = await durasiSesiDetik(state);
@@ -309,12 +322,47 @@ function ringkasTiket(t) {
   };
 }
 
+// Nomor yang sedang memegang booth: yang berfoto, atau yang baru dipanggil.
+// Hanya nomor dan statusnya — ini dibaca halaman publik (HP pengunjung lain
+// dan layar antrean), jadi nama orangnya tidak ikut.
+function nomorSekarang(papan) {
+  const t = papan.find((x) => x.status === 'serving') || papan.find((x) => x.status === 'called');
+  return t ? { nomor: t.ticket_no, status: t.status } : null;
+}
+
+// Apa yang perlu diketahui halaman publik tentang aplikasi kios booth ini.
+function profilPublik(deviceId) {
+  return {
+    pakai_kode: !ingatanKios.tanpaKode(deviceId),
+    gratis: ingatanKios.gratis(deviceId),
+  };
+}
+
+// Jawaban untuk kios yang berhasil memulai giliran sebuah tiket, lewat kode
+// (/kiosk/claim) maupun tombol MULAI (/kiosk/mulai).
+function jawabanGiliran(tiket) {
+  const sesi = tiket.sessions || null;
+  return {
+    success: true,
+    ticket_id: tiket.id,
+    nomor: tiket.ticket_no,
+    nama: tiket.display_name,
+    frame_id: tiket.selected_frame_id,
+    // Kalau sesi sudah lunas dari HP, kiosk melewati halaman pembayaran.
+    // Kalau null, alur pembayaran di kiosk berjalan seperti biasa.
+    session: sesi && ['paid', 'free'].includes(sesi.payment_status)
+      ? { transaction_code: sesi.transaction_code, payment_status: sesi.payment_status }
+      : null,
+  };
+}
+
 // ============================================================
 // KIOSK — didaftarkan lebih dulu supaya '/kiosk/...' tidak tertangkap '/:slug'
 // ============================================================
 
 // POST /api/queue/kiosk/state — di-poll kiosk saat layar idle.
 router.post('/kiosk/state', validateDevice, async (req, res) => {
+  ingatanKios.dariPolling(req.device.id, req.body.kios);
   try {
     const state = await ambilStateByDevice(req.device.id);
     if (!state) return res.json({ success: true, mode: 'off', slug: null, dipanggil: null, menunggu: 0 });
@@ -391,21 +439,81 @@ router.post('/kiosk/claim', validateDevice, async (req, res) => {
       }
     }
 
-    const sesi = tiket.sessions || null;
-    return res.json({
-      success: true,
-      ticket_id: tiket.id,
-      nomor: tiket.ticket_no,
-      nama: tiket.display_name,
-      frame_id: tiket.selected_frame_id,
-      // Kalau sesi sudah lunas dari HP, kiosk melewati halaman pembayaran.
-      // Kalau null, alur pembayaran di kiosk berjalan seperti biasa.
-      session: sesi && ['paid', 'free'].includes(sesi.payment_status)
-        ? { transaction_code: sesi.transaction_code, payment_status: sesi.payment_status }
-        : null,
-    });
+    return res.json(jawabanGiliran(tiket));
   } catch (e) {
     console.error('[Queue] kiosk/claim error:', e);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+});
+
+// POST /api/queue/kiosk/mulai — { hwid, ticket_id }
+//
+// Tombol MULAI di kios untuk nomor yang sedang dipanggil, TANPA kode.
+// Keputusan pemilik (2026-12-06): semua orang wajib memindai QR, tapi di depan
+// kios cukup satu ketukan — urutannya dijaga operator yang berdiri di booth,
+// bukan kode 4 angka. Rute /kiosk/claim di atas tetap ada untuk kios versi
+// lama yang masih meminta kode.
+//
+// Karena tidak ada kode yang membuktikan siapa penekannya, yang boleh dimulai
+// HANYA nomor yang memang sedang dipanggil di booth ini. Tiket yang masih
+// 'waiting' ditolak: menerimanya berarti siapa pun yang berdiri di depan layar
+// bisa mendahului seluruh antrean.
+//
+// Tiket 'serving' diterima lagi dengan alasan yang sama seperti di /kiosk/claim:
+// kios hanya menawarkannya dari layar awal, artinya sesinya hilang (aplikasi
+// tertutup atau komputer restart di tengah sesi). Menolaknya mengunci
+// pemegang nomor di luar dan menahan seluruh antrean sampai operator
+// melewatinya.
+router.post('/kiosk/mulai', validateDevice, async (req, res) => {
+  ingatanKios.dariLaporan(req.device.id, req.body.kios);
+
+  const ticketId = String(req.body.ticket_id || '').trim();
+  if (!ticketId) {
+    return res.status(400).json({ success: false, message: 'ticket_id wajib diisi.', code: 'TICKET_ID_WAJIB' });
+  }
+
+  const sudahLewat = () => res.status(404).json({
+    success: false,
+    message: 'Nomor ini sudah tidak dipanggil. Lihat nomor di layar ya.',
+    code: 'TICKET_NOT_FOUND',
+  });
+
+  try {
+    const { data: tiket } = await supabase
+      .from('queue_tickets')
+      .select('id, ticket_no, claim_code, status, display_name, selected_frame_id, session_id, sessions(transaction_code, payment_status)')
+      .eq('id', ticketId)
+      .eq('device_id', req.device.id)
+      .in('status', AKTIF)
+      .maybeSingle();
+
+    if (!tiket) return sudahLewat();
+
+    if (tiket.status === 'waiting') {
+      return res.status(409).json({
+        success: false,
+        message: 'Nomor ini belum dipanggil.',
+        code: 'TICKET_NOT_CALLED',
+      });
+    }
+
+    if (tiket.status === 'called') {
+      const { data: dimulai } = await supabase
+        .from('queue_tickets')
+        .update({ status: 'serving', served_at: new Date().toISOString() })
+        .eq('id', tiket.id)
+        .eq('status', 'called')
+        .select('id')
+        .maybeSingle();
+
+      // Keburu dilewati operator atau dibatalkan pemiliknya di sela pembacaan
+      // dan pembaruan: tiket itu tidak boleh hidup lagi sebagai 'serving'.
+      if (!dimulai) return sudahLewat();
+    }
+
+    return res.json({ ...jawabanGiliran(tiket), dilanjutkan: tiket.status === 'serving' });
+  } catch (e) {
+    console.error('[Queue] kiosk/mulai error:', e);
     return res.status(500).json({ success: false, message: 'Server error.' });
   }
 });
@@ -484,10 +592,18 @@ router.post('/kiosk/done', validateDevice, async (req, res) => {
         let query = supabase
           .from('queue_tickets')
           .select('id')
-          .eq('device_id', req.device.id)
-          .eq('status', 'serving');
+          .eq('device_id', req.device.id);
 
-        if (ticket_id) query = query.eq('id', ticket_id);
+        // Laporan yang menyebut tiketnya juga menutup tiket yang masih
+        // 'called'. Kios tanpa kode memulai sesi nomor yang dipanggil walau
+        // /kiosk/mulai tidak terjawab (wifi venue putus persis saat MULAI
+        // ditekan); di sini tiketnya tidak pernah sempat menjadi 'serving',
+        // padahal orangnya sudah selesai berfoto. Kalau laporannya ditolak,
+        // nomor itu terpanggil selamanya dan antrean di belakangnya berhenti.
+        // Tanpa ticket_id (kios lama) yang dicari tetap hanya yang 'serving'.
+        query = ticket_id
+          ? query.eq('id', ticket_id).in('status', ['serving', 'called'])
+          : query.eq('status', 'serving');
 
         ({ data: tiket } = await query.order('ticket_no', { ascending: true }).limit(1).maybeSingle());
       }
@@ -560,14 +676,38 @@ router.post('/kiosk/done', validateDevice, async (req, res) => {
   }
 });
 
-// POST /api/queue/kiosk/heartbeat — { hwid, sisa_detik }
+// POST /api/queue/kiosk/heartbeat — { hwid, sisa_detik } | { hwid, berhenti: true }
 //
 // Satu-satunya sumber sisa waktu sesi yang sedang berjalan. Server sengaja
 // tidak menghitungnya sendiri dari waktu mulai: timernya ada di aplikasi
 // kiosk, bisa dijeda, dan sesi nyata sering berjalan lebih lama daripada
 // durasi setelan. Menebaknya berarti setiap orang di antrean menerima
 // estimasi yang meleset dengan arah yang sama.
+//
+// Angka inilah yang berdetak sebagai hitung mundur di HP setiap orang yang
+// mengantre, jadi kios melapor sejak detik pertama timernya jalan, lalu tiap
+// beberapa detik, dan terus melapor 0 selama orangnya masih di booth sesudah
+// timernya habis.
 router.post('/kiosk/heartbeat', validateDevice, async (req, res) => {
+  ingatanKios.dariLaporan(req.device.id, req.body.kios);
+
+  // Timer dimatikan sebelum sesinya benar-benar jalan: pelanggan berbalik
+  // dari layar kamera untuk mengganti frame. Tanpa kabar ini laporan
+  // terakhirnya dianggap masih berlaku sampai basi, dan hitung mundur di HP
+  // orang berikutnya terus berdetak untuk timer yang sudah tidak ada.
+  if (req.body.berhenti === true) {
+    try {
+      await supabase
+        .from('device_queue_state')
+        .update({ sesi_sisa_detik: null, sesi_sisa_at: null })
+        .eq('device_id', req.device.id);
+      return res.json({ success: true, berhenti: true });
+    } catch (e) {
+      console.error('[Queue] kiosk/heartbeat berhenti error:', e);
+      return res.status(500).json({ success: false, message: 'Server error.' });
+    }
+  }
+
   const sisa = parseInt(req.body.sisa_detik, 10);
   if (!Number.isInteger(sisa) || sisa < 0 || sisa > 7200) {
     return res.status(400).json({ success: false, message: 'sisa_detik tidak valid.' });
@@ -636,6 +776,9 @@ router.get('/:slug/op/board', bukaState, async (req, res) => {
       walkin_ahead: req.state.walkin_ahead || 0,
       sisa_sesi_berjalan: sisaSesiBerjalan(req.state),
       push_aktif: pushAktif(),
+      // false = kios booth ini memakai tombol MULAI; kode tidak perlu
+      // dibacakan operator maupun disebut di pesan WhatsApp.
+      pakai_kode: !ingatanKios.tanpaKode(req.state.device_id),
       tiket: daftar,
     });
   } catch (e) {
@@ -877,6 +1020,18 @@ router.get('/:slug', async (req, res) => {
       // Estimasi untuk orang yang BELUM bertiket: seolah dia mengambil nomor
       // sekarang juga, jadi semua yang menunggu dihitung ada di depannya.
       estimasi_tunggu: etaDetik(state, papan, menunggu, durasi),
+      // ── Untuk layar antrean (iPad di booth) dan kepala halaman pengunjung ──
+      // Nomor yang sedang memegang booth dan beberapa nomor sesudahnya. Hanya
+      // nomor: rute ini publik, nama orang tidak ikut keluar.
+      sekarang: nomorSekarang(papan),
+      berikutnya: papan.filter((t) => t.status === 'waiting').slice(0, 5).map((t) => t.ticket_no),
+      walkin_ahead: state.walkin_ahead || 0,
+      // Sisa timer sesi yang sedang berjalan menurut kios, dan apakah angka
+      // itu (juga estimasi di atas) boleh berdetak turun di layar.
+      sisa_sesi: sisaSesiBerjalan(state),
+      sesi_berjalan: adaSesiBerjalan(state),
+      hitung_mundur: berdetak(state),
+      ...profilPublik(state.device_id),
       push_aktif: pushAktif(),
       vapid_public_key: kunciPublik(),
     });
@@ -908,11 +1063,24 @@ router.get('/:slug/frames', async (req, res) => {
       .eq('is_active', true)
       .order('sort_order', { ascending: true });
 
+    // Booth acara (kios build EVENT) tidak menagih apa pun, jadi harga tidak
+    // ikut dikirim sama sekali — bukan sekadar disembunyikan halaman. Kios
+    // build itu pun tidak menampilkan harga di chip kategorinya.
+    if (ingatanKios.gratis(state.device_id)) {
+      return res.json({
+        success: true,
+        gratis: true,
+        frames: saringKategoriMati(data, kategori),
+        categories: (kategori || []).map(({ session_price, ...c }) => c),
+      });
+    }
+
     // Harga di HP harus sama dengan chip kios: setelan unit booth ini.
     const setelan = await resolveSettings(state.devices.client_id, state.device_id);
 
     res.json({
       success: true,
+      gratis: false,
       frames: saringKategoriMati(data, kategori),
       categories: kategoriDenganHarga(kategori, setelan),
       harga_default: hargaSesi(setelan, null),
@@ -930,24 +1098,28 @@ router.post('/:slug/join', async (req, res) => {
     return res.status(429).json({ success: false, message: 'Terlalu sering mengambil nomor. Coba sebentar lagi.', code: 'RATE_LIMITED' });
   }
 
-  // Nama dan nomor HP WAJIB. Notifikasi push gagal diam-diam terlalu sering
-  // (izin ditolak, iPhone tanpa Add to Home Screen, HP mati), dan satu-satunya
-  // jaring pengaman yang tersisa adalah operator menghubungi orangnya lewat
-  // WhatsApp. Tanpa nomor, orang yang menjauh dari tenant hilang begitu saja.
-  const nama    = String(req.body.display_name || '').trim();
-  const telepon = normalHp(req.body.phone);
+  // Nama dan nomor HP TIDAK lagi diminta. Keputusan pemilik (2026-12-06):
+  // semua orang wajib memindai QR — termasuk rombongan pertama saat booth
+  // kosong — jadi mengambil nomor harus satu ketukan, bukan formulir.
+  // Konsekuensinya diterima: operator memanggil dengan nomor saja, dan tombol
+  // WhatsApp di panelnya hanya muncul untuk nomor yang ada HP-nya.
+  //
+  // Keduanya tetap diterima kalau dikirim (halaman versi lama yang masih
+  // terbuka di HP orang). Nomor HP yang diisi tapi salah tetap ditolak:
+  // lebih baik orangnya membetulkan sekarang daripada operator menekan
+  // tombol WhatsApp ke nomor yang tidak ada.
+  const nama         = String(req.body.display_name || '').trim().slice(0, 40);
+  const hpDiisi      = String(req.body.phone || '').trim() !== '';
+  const telepon      = hpDiisi ? normalHp(req.body.phone) : null;
 
-  if (nama.length < 2) {
-    return res.status(400).json({ success: false, message: 'Nama wajib diisi.', code: 'NAMA_WAJIB' });
-  }
-  if (!telepon || telepon.length < 11 || telepon.length > 15) {
-    return res.status(400).json({ success: false, message: 'Nomor HP wajib diisi dengan benar, contoh 0812xxxxxxx.', code: 'HP_WAJIB' });
+  if (hpDiisi && (!telepon || telepon.length < 11 || telepon.length > 15)) {
+    return res.status(400).json({ success: false, message: 'Nomor HP belum benar, contoh 0812xxxxxxx.', code: 'HP_SALAH' });
   }
 
   try {
     const { data, error } = await supabase.rpc('queue_take_ticket', {
       p_slug: String(req.params.slug || '').toLowerCase(),
-      p_name: nama,
+      p_name: nama || null,
       p_phone: telepon,
       p_fingerprint: req.body.fingerprint || null,
       p_source: 'qr',
@@ -1021,6 +1193,7 @@ router.get('/:slug/t/:ticketId', async (req, res) => {
     const papan = await ambilPapan(state.device_id);
     const durasi = await durasiSesiDetik(state);
     const posisi = hitungPosisi(papan, tiket.id, state.walkin_ahead);
+    const dilayani = tiket.status === 'serving';
 
     res.json({
       success: true,
@@ -1031,6 +1204,17 @@ router.get('/:slug/t/:ticketId', async (req, res) => {
       status: tiket.status,
       posisi,
       estimasi_tunggu: hitungEta(state, papan, tiket.id, durasi),
+      // true = estimasi di atas sedang berkurang tiap detik (timer sesi di
+      // kios berjalan), jadi halaman boleh menampilkannya berdetak. false =
+      // estimasinya diam: orang di depan belum mulai, atau timernya sudah
+      // habis dan dia masih di booth.
+      hitung_mundur: tiket.status === 'waiting' && berdetak(state),
+      // Nomor yang sedang memegang booth, supaya halaman bisa menulis
+      // "sekarang nomor 4" di samping hitung mundurnya.
+      sekarang: nomorSekarang(papan),
+      // Sisa timer sesi pemegang tiket ini sendiri, selama dia yang berfoto.
+      sisa_sesi: dilayani && adaSesiBerjalan(state) ? sisaSesiBerjalan(state) : null,
+      ...profilPublik(state.device_id),
       frame_id: tiket.selected_frame_id,
       // Halaman memakai ini untuk berkata jujur soal notifikasi. Skenario
       // terburuk fitur ini bukan push yang gagal, tapi orang yang menjauh

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { terisi, buatPembatas, buatPengingatLaporan } = require('../src/utils/queue-logika');
+const { terisi, buatPembatas, buatPengingatLaporan, buatIngatanKios } = require('../src/utils/queue-logika');
 
 const MENIT = 60 * 1000;
 
@@ -108,4 +108,68 @@ test('ingatan laporan dibuang setelah umurnya lewat', () => {
   j.maju(2 * MENIT);
   assert.strictEqual(ingat.sudah('unit-1', 'sesi-1'), false);
   assert.strictEqual(ingat.ukuran(), 0);
+});
+
+// ── Ingatan profil kios ──
+
+test('kios yang belum pernah melapor: kode tetap ditampilkan, harga tidak disembunyikan', () => {
+  const ingat = buatIngatanKios();
+  // Server baru restart. Jawaban yang aman: HP pengunjung masih menampilkan
+  // kodenya (kios lama memintanya) dan harga tidak dianggap nol.
+  assert.strictEqual(ingat.tanpaKode('unit-1'), false);
+  assert.strictEqual(ingat.gratis('unit-1'), false);
+});
+
+test('kios baru melapor tanpa kode dan gratis lewat pembacaan antrean', () => {
+  const ingat = buatIngatanKios();
+  ingat.dariPolling('unit-1', { tanpa_kode: true, gratis: true });
+  assert.strictEqual(ingat.tanpaKode('unit-1'), true);
+  assert.strictEqual(ingat.gratis('unit-1'), true);
+  // Booth lain tidak ikut berubah.
+  assert.strictEqual(ingat.tanpaKode('unit-2'), false);
+  assert.strictEqual(ingat.gratis('unit-2'), false);
+});
+
+test('kios berbayar versi baru: tanpa kode, tapi harga tetap tampil', () => {
+  const ingat = buatIngatanKios();
+  ingat.dariPolling('unit-1', { tanpa_kode: true, gratis: false });
+  assert.strictEqual(ingat.tanpaKode('unit-1'), true);
+  assert.strictEqual(ingat.gratis('unit-1'), false);
+});
+
+test('booth kembali ke kios versi lama: pembacaan antrean tanpa profil menimpa ingatan', () => {
+  const ingat = buatIngatanKios();
+  ingat.dariPolling('unit-1', { tanpa_kode: true, gratis: true });
+  // Kios lama tidak mengirim profil sama sekali.
+  ingat.dariPolling('unit-1', undefined);
+  assert.strictEqual(ingat.tanpaKode('unit-1'), false);
+  assert.strictEqual(ingat.gratis('unit-1'), false);
+});
+
+test('laporan sisa waktu tanpa profil tidak menghapus ingatan', () => {
+  const ingat = buatIngatanKios();
+  ingat.dariPolling('unit-1', { tanpa_kode: true, gratis: true });
+  // Kios lama pun mengirim laporan sisa waktu tanpa profil; itu bukan kabar
+  // bahwa kiosnya berganti versi.
+  ingat.dariLaporan('unit-1', undefined);
+  ingat.dariLaporan('unit-1', null);
+  ingat.dariLaporan('unit-1', 'ya');
+  assert.strictEqual(ingat.tanpaKode('unit-1'), true);
+  assert.strictEqual(ingat.gratis('unit-1'), true);
+});
+
+test('laporan sisa waktu yang membawa profil mengisi ingatan sesudah server restart', () => {
+  const ingat = buatIngatanKios();
+  // Server restart di tengah sesi: layar idle tidak sedang membaca antrean,
+  // yang datang lebih dulu adalah laporan sisa waktu.
+  ingat.dariLaporan('unit-1', { tanpa_kode: true, gratis: true });
+  assert.strictEqual(ingat.tanpaKode('unit-1'), true);
+  assert.strictEqual(ingat.gratis('unit-1'), true);
+});
+
+test('hanya boolean true yang diakui sebagai tanpa kode / gratis', () => {
+  const ingat = buatIngatanKios();
+  ingat.dariPolling('unit-1', { tanpa_kode: 'true', gratis: 1 });
+  assert.strictEqual(ingat.tanpaKode('unit-1'), false);
+  assert.strictEqual(ingat.gratis('unit-1'), false);
 });

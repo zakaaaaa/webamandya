@@ -93,4 +93,54 @@ function buatPengingatLaporan({ umurMs = 30 * 60 * 1000, sekarang = () => Date.n
   };
 }
 
-module.exports = { terisi, buatPembatas, buatPengingatLaporan };
+/**
+ * Ingatan tentang aplikasi kios tiap booth, diisi dari laporan kios itu sendiri.
+ *
+ * Dua hal yang hanya diketahui aplikasi kios, tapi mengubah apa yang harus
+ * ditampilkan di HP pengunjung:
+ *
+ *   tanpaKode : kios menampilkan tombol MULAI untuk nomor yang dipanggil.
+ *               Kios versi lama meminta kode 4 angka — selama booth masih
+ *               memakai versi itu, HP pengunjung WAJIB tetap menampilkan
+ *               kodenya, kalau tidak dia berdiri di depan layar yang meminta
+ *               kode yang tidak pernah dia lihat.
+ *   gratis    : kios build EVENT (acara tanpa pembayaran). Harga tidak boleh
+ *               muncul di HP untuk sesi yang memang tidak ditagih.
+ *
+ * Sumbernya sengaja kios, bukan sakelar di dasbor: yang menentukan sebuah sesi
+ * ditagih atau tidak adalah build yang sedang berjalan di booth. Sakelar
+ * terpisah cepat atau lambat akan berkata "gratis" di depan kios yang menagih.
+ *
+ * Disimpan di memori saja. Kios melapor tiap membaca antrean (5 detik saat
+ * layar idle) dan tiap melaporkan sisa waktu sesi, jadi ingatan yang hilang
+ * karena server restart terisi lagi dalam hitungan detik. Selama belum ada
+ * laporan, jawabannya yang aman: kode tetap ditampilkan, harga tidak
+ * disembunyikan.
+ */
+function buatIngatanKios() {
+  const profil = new Map(); // device_id -> { tanpaKode, gratis }
+
+  const baca = (kios) => ({
+    tanpaKode: kios?.tanpa_kode === true,
+    gratis: kios?.gratis === true,
+  });
+
+  return {
+    // Pembacaan antrean dari layar idle. SEMUA versi kios memanggilnya, jadi
+    // laporan tanpa profil berarti kios versi lama: ingatannya ditimpa, supaya
+    // booth yang kembali ke aplikasi lama tidak terus dianggap tanpa kode.
+    dariPolling(deviceId, kios) {
+      profil.set(deviceId, baca(kios));
+    },
+    // Laporan lain (sisa waktu, mulai sesi). Kios lama juga mengirimnya tanpa
+    // profil; di sini itu tidak berarti apa-apa, jadi ingatannya dibiarkan.
+    dariLaporan(deviceId, kios) {
+      if (kios && typeof kios === 'object') profil.set(deviceId, baca(kios));
+    },
+    tanpaKode: (deviceId) => profil.get(deviceId)?.tanpaKode === true,
+    gratis: (deviceId) => profil.get(deviceId)?.gratis === true,
+    ukuran: () => profil.size,
+  };
+}
+
+module.exports = { terisi, buatPembatas, buatPengingatLaporan, buatIngatanKios };

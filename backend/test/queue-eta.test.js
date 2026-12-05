@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { hitungPosisi, sisaSesiBerjalan, etaDetik, hitungEta } = require('../src/utils/queue-eta');
+const {
+  hitungPosisi, adaSesiBerjalan, sisaSesiBerjalan, berdetak, etaDetik, hitungEta,
+} = require('../src/utils/queue-eta');
 
 const DURASI = 300; // 5 menit, dari session_duration_minutes
 
@@ -103,4 +105,46 @@ test('tiket yang tidak lagi menunggu tidak punya estimasi', () => {
   const state = { walkin_ahead: 0 };
   assert.strictEqual(hitungEta(state, [tiket('t3', 'serving')], 't3', DURASI), null);
   assert.strictEqual(hitungPosisi([tiket('t3', 'serving')], 't3'), null);
+});
+
+// ── Hitung mundur di HP pengunjung ──
+// Estimasi hanya boleh berdetak selama timer sesi di kios benar-benar jalan.
+
+test('hitung mundur berdetak selama timer sesi berjalan', () => {
+  const state = { walkin_ahead: 0, sesi_sisa_detik: 180, sesi_sisa_at: sekarang() };
+  assert.strictEqual(adaSesiBerjalan(state), true);
+  assert.strictEqual(berdetak(state), true);
+});
+
+test('hitung mundur diam saat orang di depan baru dipanggil dan belum mulai', () => {
+  // Belum ada laporan sisa waktu: estimasinya satu sesi penuh dan tidak
+  // berkurang sampai orang itu benar-benar mulai.
+  const state = { walkin_ahead: 0, sesi_sisa_detik: null, sesi_sisa_at: null };
+  const papan = [tiket('t3', 'called'), tiket('t4', 'waiting')];
+  assert.strictEqual(berdetak(state), false);
+  assert.strictEqual(hitungEta(state, papan, 't4', DURASI), 300);
+});
+
+test('hitung mundur diam saat timer habis tapi orangnya masih di booth', () => {
+  const state = { walkin_ahead: 0, sesi_sisa_detik: 0, sesi_sisa_at: sekarang() };
+  // Sesinya masih dianggap berjalan (estimasi tidak melonjak satu sesi)…
+  assert.strictEqual(adaSesiBerjalan(state), true);
+  // …tapi tidak ada lagi yang bisa dihitung mundur.
+  assert.strictEqual(berdetak(state), false);
+});
+
+test('hitung mundur diam saat laporan kios sudah basi', () => {
+  const basi = new Date(Date.now() - 120_000).toISOString();
+  const state = { walkin_ahead: 0, sesi_sisa_detik: 200, sesi_sisa_at: basi };
+  assert.strictEqual(adaSesiBerjalan(state), false);
+  assert.strictEqual(berdetak(state), false);
+});
+
+test('timer dimatikan kios (laporan dikosongkan): tidak ada sesi berjalan', () => {
+  // POST /kiosk/heartbeat { berhenti: true } mengosongkan kedua kolom.
+  const state = { walkin_ahead: 0, sesi_sisa_detik: null, sesi_sisa_at: null };
+  const papan = [tiket('t3', 'serving'), tiket('t4', 'waiting')];
+  assert.strictEqual(adaSesiBerjalan(state), false);
+  // Tiket yang sedang dilayani tanpa laporan dihitung satu sesi penuh.
+  assert.strictEqual(hitungEta(state, papan, 't4', DURASI), 300);
 });

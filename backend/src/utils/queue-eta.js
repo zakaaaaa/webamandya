@@ -55,6 +55,18 @@ function sisaSesiBerjalan(state) {
   return Math.max(0, Math.round(state.sesi_sisa_detik - umur));
 }
 
+// Apakah estimasi tunggu sedang benar-benar berkurang tiap detik?
+//
+// Halaman pengunjung menampilkan estimasinya sebagai hitung mundur. Angka itu
+// hanya boleh berdetak selama timer sesi di kios memang berjalan; di luar itu
+// (orang di depan baru dipanggil dan belum mulai, atau timernya sudah habis
+// tapi dia masih mencetak) estimasinya diam. Hitung mundur yang terus berdetak
+// tanpa sesi yang berjalan akan sampai ke nol lalu meloncat naik lagi —
+// persis angka yang membuat orang berhenti mempercayai layarnya.
+function berdetak(state) {
+  return adaSesiBerjalan(state) && sisaSesiBerjalan(state) > 0;
+}
+
 // Estimasi tunggu = sisa sesi yang sedang berjalan
 //                 + (jumlah orang di depan yang akan memakai satu sesi penuh)
 //                   x durasi sesi dari setelan.
@@ -90,4 +102,6 @@ function hitungEta(state, papan, ticketId, durasi) {
   return etaDetik(state, papan, idx, durasi);
 }
 
-module.exports = { HEARTBEAT_BASI, hitungPosisi, sisaSesiBerjalan, etaDetik, hitungEta };
+module.exports = {
+  HEARTBEAT_BASI, hitungPosisi, adaSesiBerjalan, sisaSesiBerjalan, berdetak, etaDetik, hitungEta,
+};
