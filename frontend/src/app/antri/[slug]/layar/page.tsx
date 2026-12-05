@@ -2,8 +2,9 @@ import { headers } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import LayarAntrean from './LayarAntrean'
 
-// Layar antrean: iPad yang berdiri di booth, menghadap tamu. Isinya dua hal
-// saja — QR untuk mengambil nomor, dan nomor yang sedang dilayani.
+// Layar antrean: iPad yang berdiri di booth, menghadap tamu. Isinya tiga hal
+// saja: QR untuk mengambil nomor, nomor yang sedang dilayani, dan sisa waktu
+// sesinya.
 //
 // TIDAK ADA TOMBOL di halaman ini (keputusan pemilik 2026-12-06). Layarnya
 // disentuh tamu sepanjang acara, jadi apa pun yang bisa ditekan di sini cepat
@@ -45,7 +46,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
 
   const { data: booth } = await supabase
     .from('device_queue_state')
-    .select('queue_slug, devices(device_name)')
+    .select('queue_slug')
     .eq('queue_slug', slug.toLowerCase())
     .maybeSingle()
 
@@ -77,12 +78,9 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const proto = h.get('x-forwarded-proto') ?? 'https'
   const asal = !host || host.endsWith('pabrikenangan.my.id') ? SITUS : `${proto}://${host}`
 
-  const devices = Array.isArray(booth.devices) ? booth.devices[0] : booth.devices
-
   return (
     <LayarAntrean
       slug={booth.queue_slug}
-      boothName={devices?.device_name ?? 'Photobooth'}
       urlAntri={`${asal}/antri/${booth.queue_slug}`}
     />
   )

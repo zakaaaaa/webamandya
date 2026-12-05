@@ -186,7 +186,9 @@ export default function OperatorPanel({ slug }: { slug: string }) {
       {gaya}
       <div style={{
         maxWidth: 520, margin: '0 auto',
-        padding: '24px max(16px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
+        // Atas ikut env(): layout situs memakai viewport-fit=cover, jadi
+        // tanpa ini jam iPhone menumpang di atas kepala panel.
+        padding: 'calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
       }}>
 
         {/* Status mode: hanya dibaca. Diubah dari dasbor. */}

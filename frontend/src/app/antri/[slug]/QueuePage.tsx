@@ -164,8 +164,11 @@ const GAYA = `
 
   .q-kolom { max-width:440px; margin:0 auto; box-sizing:border-box;
              /* env() supaya isi tidak tertutup home indicator iPhone maupun
-                takik layar saat HP dimiringkan. */
-             padding:22px max(20px, env(safe-area-inset-right))
+                takik layar saat HP dimiringkan. Atasnya juga: layout situs
+                memakai viewport-fit=cover, jadi saat halaman dibuka dari
+                pemindai QR (Kamera/Foto) jam dan tombol "kembali" iPhone
+                menumpang di atas isi halaman dan menutupi logonya. */
+             padding:calc(22px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
                      calc(56px + env(safe-area-inset-bottom))
                      max(20px, env(safe-area-inset-left)); }
   .q-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
