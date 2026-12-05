@@ -42,10 +42,8 @@ html,body{margin:0;padding:0;background:#A12A1B}
 
 /* ── Kepala ── */
 .dw .kepala{text-align:center}
-.dw .logo-duo{display:flex;align-items:center;justify-content:center;gap:12px}
-.dw .logo-duo .logo-pk{width:52px;transform:rotate(-4deg)}
-.dw .logo-duo .logo-dl{width:104px}
-.dw .logo-duo .kali{color:var(--sub);font-size:16px}
+.dw .logo-merek{display:flex;align-items:center;justify-content:center}
+.dw .logo-merek .logo-pk{width:76px;transform:rotate(-4deg)}
 .dw .judul{margin-top:20px;font-family:'Bristol',cursive;font-weight:400;font-size:clamp(42px,12.6vw,64px);line-height:1.06}
 .dw .judul span{display:block;white-space:nowrap;animation:dw-naik .7s cubic-bezier(.2,.8,.2,1) both}
 .dw .judul span:nth-child(2){color:var(--kuning);animation-delay:.12s}
@@ -176,8 +174,8 @@ html,body{margin:0;padding:0;background:#A12A1B}
 .dw .terkirim h3{font-size:14px;letter-spacing:.06em;color:var(--gelap)}
 .dw .terkirim .teks{font-size:13px;color:var(--abu);margin-top:3px;line-height:1.45}
 .dw .kaki{margin-top:40px;text-align:center}
-.dw .kaki .logo-duo{opacity:.92}
-.dw .kaki .logo-duo .logo-pk{width:44px}.dw .kaki .logo-duo .logo-dl{width:88px}
+.dw .kaki .logo-merek{opacity:.92}
+.dw .kaki .logo-merek .logo-pk{width:52px}
 .dw .kaki code{display:block;margin-top:14px;font-size:10px;color:rgba(255,246,230,.45);font-family:ui-monospace,monospace}
 
 /* ── Modal laporan ── */

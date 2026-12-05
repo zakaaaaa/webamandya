@@ -780,11 +780,10 @@ export default function DownloadPage({
 
           {/* ── KEPALA ── */}
           <header className="kepala">
-            {/* Co-branding dengan mitra d'Logok */}
-            <div className="logo-duo">
+            {/* Hanya logo Pabrik Kenangan: halaman ini dibuka dari kios mana pun
+                (booth tetap maupun acara), jadi tidak membawa logo mitra. */}
+            <div className="logo-merek">
               <img className="logo-pk" src="/dlogok/logo-pk.webp" alt="Pabrik Kenangan"/>
-              <span className="kali" aria-hidden>×</span>
-              <img className="logo-dl" src="/dlogok/logo-dlogok-putih.webp" alt="d'Logok — Warmindo, Games and Working Space"/>
             </div>
             {/* Teks Bristol: tanpa huruf "b". */}
             <h1 className="judul">
@@ -1020,10 +1019,8 @@ export default function DownloadPage({
 
           {/* ── KAKI ── */}
           <footer className="kaki">
-            <div className="logo-duo">
+            <div className="logo-merek">
               <img className="logo-pk" src="/dlogok/logo-pk.webp" alt=""/>
-              <span className="kali" aria-hidden>×</span>
-              <img className="logo-dl" src="/dlogok/logo-dlogok-putih.webp" alt=""/>
             </div>
             <code>{uuid.slice(0,24)}…</code>
           </footer>
